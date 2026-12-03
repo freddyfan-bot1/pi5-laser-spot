@@ -1,0 +1,62 @@
+# Python caches and test output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local virtual environments and editor/OS state
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+*~
+
+# Runtime evidence and generated media
+/evidence/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.zst
+
+# Local deployment credentials / machine-specific push helpers
+/deploy/pi.env
+/deploy/push_deploy.sh
+/deploy/push_tdd.sh
+/deploy/push_guard.sh
+*.pem
+*.key
+id_ed25519*
+
+# Agent/checkpoint/session artifacts
+/claude-*.json
+/*checkpoint*.json
+/*result*.json
+/task_plan.md
+/progress.md
+/findings.md
+/CLAUDE_*TASK.md
+/CLAUDE_*REVIEW.md
+/CLAUDE_*FIX.md
+/*_monitor.py
+
+# Generated supervisor demo recordings and previews
+/supervisor-demo/assets/
+/supervisor-demo/preview-*.png
+/supervisor-demo/SHA256SUMS.txt
+
+# Tests for external Hermes host automation (implementation lives outside this repo)
+/tests/test_pi5_cam_stability_watchdog.py
+
+# Chromium and local runtime state
+/chromium-home/
+*.log

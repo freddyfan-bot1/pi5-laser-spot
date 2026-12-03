@@ -1,0 +1,11 @@
+# Runtime dependencies for the IR-Catcher alignment detector.
+#
+# Installed system-wide on the Pi (apt), not by this file: these pins exist so a
+# development host can reproduce the same stack. The detector is CPU-only
+# classical vision - there is deliberately no ML runtime here.
+#
+#   Pi packages: python3-opencv python3-numpy python3-pil fonts-droid-fallback
+#
+opencv-python-headless>=4.5,<5
+numpy>=1.21,<2
+Pillow>=9.0

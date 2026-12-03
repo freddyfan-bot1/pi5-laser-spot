@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>光學零件智慧校正 PoC｜技術成果展示</title>
+<style>
+:root{
+  --bg:#071018;--panel:#0d1924;--panel2:#122230;--line:#243a4a;
+  --text:#edf7fb;--muted:#9fb4c2;--cyan:#4dd8e8;--green:#69e19b;
+  --amber:#ffca66;--red:#ff7184;--blue:#73a9ff;--purple:#bd8cff;
+  --shadow:0 22px 55px rgba(0,0,0,.28);--radius:22px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:
+  radial-gradient(circle at 20% 0%,rgba(77,216,232,.09),transparent 35%),
+  radial-gradient(circle at 90% 14%,rgba(189,140,255,.07),transparent 30%),var(--bg);
+  color:var(--text);font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;line-height:1.65}
+a{color:var(--cyan)}
+.wrap{width:min(1220px,calc(100% - 36px));margin:auto}
+nav{position:sticky;top:0;z-index:20;background:rgba(7,16,24,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(77,216,232,.14)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;min-height:64px;gap:20px}
+.brand{font-weight:800;letter-spacing:.04em}.brand span{color:var(--cyan)}
+.navlinks{display:flex;gap:18px;flex-wrap:wrap}.navlinks a{text-decoration:none;color:var(--muted);font-size:14px}.navlinks a:hover{color:var(--text)}
+.hero{padding:76px 0 44px;display:grid;grid-template-columns:1.25fr .75fr;gap:28px;align-items:stretch}
+.eyebrow{display:inline-flex;align-items:center;gap:9px;color:var(--cyan);font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 18px var(--green)}
+h1{font-size:clamp(38px,6vw,72px);line-height:1.07;margin:18px 0 20px;letter-spacing:-.04em}
+.lead{font-size:clamp(17px,2vw,22px);color:#c2d5df;max-width:800px;margin:0}
+.hero-card,.card,.video-card,.diagram-card{background:linear-gradient(145deg,rgba(18,34,48,.96),rgba(10,22,31,.96));border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
+.hero>*,.video-grid>*,.diagram-wrap>*,.pipeline>*,.summary-grid>*,.method-grid>*,.boundary>*{min-width:0}
+.hero-card{padding:26px;display:flex;flex-direction:column;justify-content:space-between}
+.hero-card h2{font-size:17px;margin:0 0 18px;color:var(--muted)}
+.hero-stat{display:flex;align-items:baseline;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(159,180,194,.12)}
+.hero-stat:last-child{border:0}.hero-stat strong{font:800 24px/1.1 ui-monospace,monospace;color:var(--text)}.hero-stat span{font-size:13px;color:var(--muted)}
+.tags{display:flex;gap:9px;flex-wrap:wrap;margin-top:24px}.tag{border:1px solid rgba(77,216,232,.3);background:rgba(77,216,232,.07);color:#bbf5fb;border-radius:999px;padding:6px 11px;font-size:12px}
+section{padding:46px 0;scroll-margin-top:72px}
+.section-head{display:grid;grid-template-columns:180px 1fr;gap:28px;margin-bottom:25px}.section-no{font:700 13px ui-monospace,monospace;color:var(--cyan);letter-spacing:.14em}.section-head h2{font-size:clamp(27px,4vw,44px);line-height:1.18;margin:0 0 10px}.section-head p{margin:0;color:var(--muted);max-width:760px}
+.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{padding:22px}.card h3{font-size:17px;margin:0 0 10px}.card p,.card li{font-size:14px;color:var(--muted)}.card ul{padding-left:18px;margin:10px 0 0}.accent{height:3px;width:48px;background:var(--cyan);border-radius:3px;margin-bottom:18px}.accent.green{background:var(--green)}.accent.amber{background:var(--amber)}
+.video-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}.video-card{padding:18px;overflow:hidden}.video-card header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:14px}.video-card h3{margin:0;font-size:19px}.video-meta{font:700 12px ui-monospace,monospace;color:var(--cyan);white-space:nowrap}.video-card p{color:var(--muted);font-size:14px;margin:8px 0 0}
+video{display:block;width:100%;background:#020507;border-radius:15px;border:1px solid #263d4e;aspect-ratio:16/9;object-fit:contain}.square video{aspect-ratio:1/1;max-height:540px}.video-note{font-size:12px;color:#8198a6;margin-top:10px}
+.diagram-card{padding:22px}.diagram-wrap{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.65fr);gap:20px}.optical-stage{background:#060d13;border:1px solid #243a4a;border-radius:18px;overflow:hidden;min-height:530px}.optical-stage svg{display:block;width:100%;height:auto;min-height:530px}.controls{background:#0b1721;border:1px solid #243a4a;border-radius:18px;padding:18px}.controls h3{margin:0 0 4px}.controls .sub{color:var(--muted);font-size:12px;margin-bottom:18px}.control{margin:16px 0}.control label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:7px}.control output{font-family:ui-monospace,monospace;color:var(--cyan)}input[type=range]{width:100%;accent-color:var(--cyan)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}button{border:1px solid #315166;color:var(--text);background:#122635;border-radius:10px;padding:10px 13px;cursor:pointer;font-weight:700}button:hover{border-color:var(--cyan);background:#153144}.sim-status{border-left:3px solid var(--amber);background:rgba(255,202,102,.07);padding:12px 14px;margin-top:18px;border-radius:0 10px 10px 0}.sim-status strong{display:block;color:var(--amber)}.disclaimer{font-size:12px;color:#8fa4b1;margin-top:12px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;padding:14px 0 0;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:18px;height:3px;margin-right:7px;vertical-align:middle}.legend .actual{background:var(--green)}.legend .concept{background:var(--amber);border-top:1px dashed var(--amber)}
+.pipeline{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.step{position:relative;background:#0d1a25;border:1px solid var(--line);border-radius:16px;padding:18px;min-height:178px}.step::after{content:"→";position:absolute;right:-13px;top:50%;color:var(--cyan);font-size:24px;z-index:2}.step:nth-child(4n)::after,.step:last-child::after{display:none}.step b{display:block;color:var(--cyan);font:800 12px ui-monospace,monospace;margin-bottom:12px}.step h3{font-size:16px;margin:0 0 8px}.step p{font-size:13px;color:var(--muted);margin:0}
+.method-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}.method{background:#0b1721;border:1px solid var(--line);border-radius:17px;padding:20px}.method h3{margin:0 0 10px;font-size:17px}.method p{color:var(--muted);font-size:14px}.formula{font:700 13px/1.7 ui-monospace,monospace;color:#c6f7fa;background:#06121a;border-radius:10px;padding:12px 14px;overflow:auto}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.kpi{background:#0b1721;border:1px solid var(--line);border-radius:16px;padding:18px}.kpi strong{display:block;font:800 clamp(23px,3vw,34px) ui-monospace,monospace;color:var(--green)}.kpi span{font-size:12px;color:var(--muted)}
+.boundary{display:grid;grid-template-columns:1fr 1fr;gap:18px}.boundary .card{box-shadow:none}.yes{border-color:rgba(105,225,155,.35)}.no{border-color:rgba(255,202,102,.35)}.yes h3{color:var(--green)}.no h3{color:var(--amber)}
+.quest-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px}.quest-flow,.operator-panel{background:#0b1721;border:1px solid var(--line);border-radius:18px;padding:22px}.flow-row{display:grid;grid-template-columns:1fr 44px 1fr;gap:10px;align-items:stretch;margin:12px 0}.flow-box{border:1px solid #315166;background:#102332;border-radius:14px;padding:15px}.flow-box b{display:block;color:var(--cyan);font-size:12px;font-family:ui-monospace,monospace;margin-bottom:7px}.flow-box span{display:block;color:var(--muted);font-size:13px}.flow-arrow{display:grid;place-items:center;color:var(--cyan);font-size:25px}.operator-screen{background:#050b10;border:1px solid #334b5a;border-radius:16px;padding:24px;margin-top:14px;box-shadow:inset 0 0 35px rgba(0,0,0,.35)}.operator-status{font-size:clamp(32px,5vw,58px);font-weight:900;color:var(--amber);line-height:1.15}.operator-line{font-size:clamp(20px,2.7vw,31px);font-weight:800;margin-top:15px}.operator-line small{display:block;color:var(--muted);font-size:13px;font-weight:500}.quest-rule{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}.quest-rule div{border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--muted);font-size:12px}.quest-rule strong{display:block;color:var(--text);margin-bottom:3px}.phase-badge{display:inline-flex;border:1px solid rgba(255,202,102,.45);background:rgba(255,202,102,.08);color:var(--amber);padding:5px 10px;border-radius:999px;font-size:12px;font-weight:800}
+.spec-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.spec-card{background:#0b1721;border:1px solid var(--line);border-radius:18px;padding:21px;min-width:0}.spec-card h3{margin:0 0 4px}.spec-card .spec-sub{font:700 12px ui-monospace,monospace;color:var(--cyan);margin-bottom:14px}.spec-list{margin:0}.spec-row{display:grid;grid-template-columns:minmax(92px,.8fr) minmax(0,1.2fr);gap:10px;padding:9px 0;border-bottom:1px solid rgba(159,180,194,.12)}.spec-row:last-child{border-bottom:0}.spec-row dt{font-size:12px;color:var(--muted)}.spec-row dd{margin:0;font-size:13px;font-weight:700;text-align:right;overflow-wrap:anywhere}.evidence-note{margin-top:16px;border-left:3px solid var(--green);background:rgba(105,225,155,.06);padding:12px 15px;color:var(--muted);font-size:13px}
+.hat-answer{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;border:1px solid rgba(255,202,102,.4);background:linear-gradient(90deg,rgba(255,202,102,.1),rgba(11,23,33,.96));border-radius:18px;padding:20px;margin-bottom:18px}.hat-answer .answer{font:900 35px/1 ui-monospace,monospace;color:var(--amber)}.hat-answer h3{margin:0 0 4px}.hat-answer p{margin:0;color:var(--muted);font-size:14px}.bom-wrap{overflow:auto;border:1px solid var(--line);border-radius:18px;background:#0b1721}.bom{width:100%;border-collapse:collapse;min-width:780px}.bom th,.bom td{padding:13px 15px;text-align:left;border-bottom:1px solid rgba(159,180,194,.12);vertical-align:top;font-size:13px}.bom th{color:var(--cyan);font:800 12px ui-monospace,monospace;background:#0e202d}.bom td{color:var(--muted)}.bom td:first-child{color:var(--text);font-weight:800}.use-yes,.use-no,.use-support{display:inline-flex;border-radius:999px;padding:3px 8px;font-size:11px;font-weight:800;white-space:nowrap}.use-yes{color:var(--green);border:1px solid rgba(105,225,155,.4)}.use-no{color:var(--amber);border:1px solid rgba(255,202,102,.4)}.use-support{color:var(--cyan);border:1px solid rgba(77,216,232,.4)}
+.detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:15px;margin-top:22px}.detail-step{background:#0b1721;border:1px solid var(--line);border-radius:17px;padding:20px;min-width:0}.detail-step .num{font:900 12px ui-monospace,monospace;color:var(--cyan);letter-spacing:.1em}.detail-step h3{font-size:18px;margin:7px 0}.detail-step p{color:var(--muted);font-size:13px;margin:0}.params{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}.param{font:700 11px ui-monospace,monospace;color:#c6f7fa;background:#06121a;border:1px solid #193547;border-radius:8px;padding:5px 8px}.equation{font:700 12px/1.65 ui-monospace,monospace;color:#d7f8fa;background:#06121a;border-radius:10px;padding:10px 12px;margin-top:12px;overflow:auto}.fail-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}.fail-grid div{border:1px solid rgba(255,113,132,.25);background:rgba(255,113,132,.05);border-radius:12px;padding:12px;font-size:12px;color:var(--muted)}.fail-grid strong{display:block;color:var(--text);margin-bottom:3px}
+footer{border-top:1px solid var(--line);margin-top:52px;padding:26px 0 46px;color:var(--muted);font-size:12px}.footer-row{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.beam{stroke:#62ff93;stroke-width:5;fill:none;filter:url(#glow);stroke-linecap:round;stroke-linejoin:round}.beam-secondary{stroke:#62ff93;stroke-width:2;opacity:.3;fill:none}.component{fill:#122838;stroke:#4d7186;stroke-width:2}.component.adjustable{stroke:#ffca66}.component-label{fill:#eaf5fa;font:700 14px "Noto Sans TC",sans-serif}.component-note{fill:#8fa7b4;font:11px "Noto Sans TC",sans-serif}.beam-label{fill:#69e19b;font:700 11px ui-monospace,monospace}.handle{fill:#ffca66}.target-line{stroke:#6f8b9a;stroke-width:2}.target-active{stroke:#e8f4fa;stroke-width:3}.target-dot{fill:#fff4b0;filter:url(#spotGlow)}
+@media(max-width:900px){.hero{grid-template-columns:1fr}.section-head{grid-template-columns:1fr}.summary-grid,.pipeline,.kpis{grid-template-columns:repeat(2,1fr)}.step:nth-child(4n)::after{display:block}.step:nth-child(2n)::after{display:none}.diagram-wrap{grid-template-columns:1fr}.video-grid{grid-template-columns:1fr}.method-grid,.boundary,.quest-grid{grid-template-columns:1fr}.spec-grid,.detail-grid{grid-template-columns:1fr 1fr}.fail-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.wrap{width:min(100% - 20px,1220px)}nav .wrap{align-items:flex-start;padding:12px 0}.navlinks{display:none}.hero{padding-top:46px}.summary-grid,.pipeline,.kpis,.spec-grid,.detail-grid,.fail-grid{grid-template-columns:1fr}.step::after{display:none!important}.diagram-card{padding:10px}.optical-stage{min-height:400px}.optical-stage svg{min-height:400px}.section-head{gap:8px}.flow-row{grid-template-columns:1fr}.flow-arrow{transform:rotate(90deg)}.quest-rule{grid-template-columns:1fr}.operator-screen{padding:18px}.hat-answer{grid-template-columns:1fr}.hat-answer .answer{font-size:29px}}
+@media print{nav,.controls,.video-note{display:none!important}body{background:white;color:#17232c}.hero-card,.card,.video-card,.diagram-card,.step,.method,.kpi{box-shadow:none;background:white;color:#17232c;border-color:#bdc9d0}.lead,.section-head p,.card p,.card li,.step p,.method p,.kpi span,footer{color:#415664}section{break-inside:avoid}.hero{padding-top:24px}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><div class="brand"><span>OPTICAL</span> ALIGNMENT PoC</div><div class="navlinks"><a href="#evidence">實機影像</a><a href="#optics">光路互動</a><a href="#recognition">辨識方法</a><a href="#quest">Quest 3</a><a href="#platform">設備規格</a><a href="#results">驗證結果</a></div></div></nav>
+<main class="wrap">
+<section class="hero">
+  <div>
+    <div class="eyebrow"><span class="dot"></span> Raspberry Pi 5 · Computer Vision · WebRTC</div>
+    <h1>光學零件<br>智慧校正輔助系統</h1>
+    <p class="lead">以螢幕模擬 IR Catcher 光像，讓相機從實際像素辨識亮斑、正十字與斜十字，產生繁體中文調整提示，並透過 RTSP／WebRTC 即時展示。</p>
+    <div class="tags"><span class="tag">十字 → 米字共心</span><span class="tag">四因素診斷</span><span class="tag">Latest-frame 低延遲</span><span class="tag">Fail-closed</span><span class="tag">無正式雷射</span></div>
+  </div>
+  <aside class="hero-card">
+    <h2>目前實機狀態</h2>
+    <div><div class="hero-stat"><span>原始相機</span><strong>1280×720</strong></div><div class="hero-stat"><span>辨識串流</span><strong>640×640</strong></div><div class="hero-stat"><span>輸出／分析</span><strong>10 / 5 fps</strong></div><div class="hero-stat"><span>完整測試</span><strong>619 PASS</strong></div><div class="hero-stat"><span>目前節流</span><strong>無 active</strong></div><div class="hero-stat"><span>開機歷史旗標</span><strong>0x50000</strong></div></div>
+  </aside>
+</section>
+
+<section id="overview">
+  <div class="section-head"><div class="section-no">00 / EXECUTIVE VIEW</div><div><h2>先證明影像閉環，再進入真實光學標定</h2><p>本 PoC 把風險較高的正式雷射與自動致動排除在第一階段之外，先驗證「目標生成 → 相機觀測 → 視覺辨識 → 調整提示 → 串流展示」是否可行。</p></div></div>
+  <div class="summary-grid">
+    <article class="card"><div class="accent green"></div><h3>已完成</h3><p>實體 Pi 5、螢幕與相機運作；辨識結果燒錄於影格；RTSP 與 WebRTC 可即時觀看。</p></article>
+    <article class="card"><div class="accent"></div><h3>核心價值</h3><p>將四個可調因素轉為可觀測影像特徵：水平、垂直、正十字角度、斜十字角度。</p></article>
+    <article class="card"><div class="accent amber"></div><h3>下一階段</h3><p>換成真實 IR Catcher 後，建立 homography、毫米尺度與鏡座旋鈕換算；再評估致動閉環。</p></article>
+  </div>
+</section>
+
+<section id="evidence">
+  <div class="section-head"><div class="section-no">01 / LIVE EVIDENCE</div><div><h2>同一設備的原始影像與辨識輸出</h2><p>兩段影片皆於 2026-12-02 從 Pi 5 正式串流錄製。左側是不加診斷的 `/cam`；右側是燒錄辨識資訊的 `/laser`。</p></div></div>
+  <div class="video-grid">
+    <article class="video-card"><header><div><h3>未處理相機影像</h3><p>攝影機實際看到的螢幕與米字光像，未疊加診斷。</p></div><span class="video-meta">10.0 SEC</span></header><video controls muted loop playsinline preload="metadata" poster="assets/raw-camera-poster.jpg"><source src="assets/raw-camera-10s.mp4" type="video/mp4">瀏覽器不支援 MP4 播放。</video><div class="video-note">H.264 · 1280×720 · 30 fps · 實機錄製</div></article>
+    <article class="video-card square"><header><div><h3>即時辨識影像</h3><p>辨識狀態、四因素偏差、亮斑中心與移動軌跡已燒錄於影格。</p></div><span class="video-meta">20.0 SEC</span></header><video controls muted loop playsinline preload="metadata" poster="assets/recognized-poster.jpg"><source src="assets/recognized-20s.mp4" type="video/mp4">瀏覽器不支援 MP4 播放。</video><div class="video-note">H.264 · 640×640 · 10 fps · 16:9 內容 letterbox，不拉伸幾何</div></article>
+  </div>
+  <div class="method-grid" style="margin-top:18px">
+    <article class="method"><h3><span style="display:inline-grid;place-items:center;width:28px;height:28px;border:2px solid #fa4659;border-radius:50%;color:#fa4659;margin-right:8px;font:900 12px ui-monospace,monospace">●</span>紅圈｜目前亮斑位置</h3><p>圓心是目前有效影格偵測到的亮斑中心 <code>spot_pixel</code>。圈的半徑固定為 16 個顯示像素，只是讓操作員容易看見位置，<strong>不代表亮斑的實際直徑或毫米尺寸</strong>。顏色跟隨診斷狀態：請調整＝紅、調整中＝黃、追蹤中＝灰、已對準＝綠；亮斑與米字交點之間的短線則表示本次量到的像素偏移。</p></article>
+    <article class="method"><h3><span style="display:inline-block;width:36px;height:3px;background:#3cafea;vertical-align:middle;margin:0 8px 4px 0;box-shadow:8px -5px 0 -1px #3cafea,16px 3px 0 -1px #3cafea"></span>藍色軌跡線｜近期移動歷史</h3><p>把最近最多 40 個<strong>有效量測</strong>的亮斑中心，依時間由舊到新連成相機座標中的像素軌跡。未成功量測、曝光失效或特徵不完整的影格不會新增軌跡點。它只協助觀察亮斑如何移動，<strong>不是實際雷射光束的傳播路徑、速度曲線或毫米距離</strong>。</p></article>
+  </div>
+  <div class="evidence-note"><strong>讀圖要點：</strong>紅圈回答「這一刻亮斑在哪裡」；藍線回答「最近一段時間亮斑在畫面上怎麼移動」。兩者皆是 camera-space pixels，尚未轉換為真實世界的 mm。</div>
+</section>
+
+<section id="optics">
+  <div class="section-head"><div class="section-no">02 / OPTICAL PATH</div><div><h2>光源路線與手動操作項目</h2><p>依原始剖面概念重繪：光源經偏轉鏡 A/B、兩組校正十字後到達 IR Catcher，後方主攝影機觀察靶面。拖曳右側滑桿可理解四個因素如何映射到最終影像。</p></div></div>
+  <div class="diagram-card">
+    <div class="diagram-wrap">
+      <div class="optical-stage">
+      <svg id="opticalSvg" viewBox="0 0 900 560" role="img" aria-label="光源、偏轉鏡、兩組校正十字、IR Catcher 與相機的互動光路示意">
+        <defs><filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="spotGlow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#69e19b"/></marker></defs>
+        <rect x="0" y="0" width="900" height="560" fill="#060d13"/><g opacity=".2" stroke="#244052"><path d="M0 80H900M0 160H900M0 240H900M0 320H900M0 400H900M0 480H900"/><path d="M90 0V560M180 0V560M270 0V560M360 0V560M450 0V560M540 0V560M630 0V560M720 0V560M810 0V560"/></g>
+        <path id="beamPath" class="beam" marker-end="url(#arrow)" d="M735 95 H275 V285 H790"/><path class="beam-secondary" d="M735 103 H283 V293 H790"/>
+        <g><rect class="component" x="715" y="56" width="145" height="78" rx="14"/><circle id="sourceLamp" cx="735" cy="95" r="12" fill="#dfffe8" filter="url(#spotGlow)"/><text class="component-label" x="760" y="87">測試光源</text><text class="component-note" x="760" y="108">強度可調</text></g>
+        <g id="mirrorAGroup"><rect class="component adjustable" x="235" y="58" width="80" height="74" rx="12"/><line id="mirrorALine" x1="250" y1="74" x2="300" y2="118" stroke="#ffca66" stroke-width="7" stroke-linecap="round"/><circle class="handle" cx="275" cy="95" r="5"/><text class="component-label" x="218" y="154">偏轉鏡 A</text><text class="component-note" x="212" y="172">水平偏移</text></g>
+        <g><rect class="component adjustable" x="235" y="245" width="80" height="80" rx="12"/><line id="mirrorBLine" x1="250" y1="310" x2="300" y2="260" stroke="#ffca66" stroke-width="7" stroke-linecap="round"/><circle class="handle" cx="275" cy="285" r="5"/><text class="component-label" x="220" y="348">偏轉鏡 B</text><text class="component-note" x="212" y="366">垂直偏移</text></g>
+        <g transform="translate(420 285)"><rect class="component adjustable" x="-48" y="-58" width="96" height="116" rx="14"/><g id="crossA"><line class="target-active" x1="-28" y1="0" x2="28" y2="0"/><line class="target-active" x1="0" y1="-28" x2="0" y2="28"/></g><text class="component-label" x="-50" y="84">校正十字 A</text><text class="component-note" x="-44" y="102">正十字角度</text></g>
+        <g transform="translate(570 285)"><rect class="component adjustable" x="-48" y="-58" width="96" height="116" rx="14"/><g id="crossB"><line class="target-active" x1="-24" y1="-24" x2="24" y2="24"/><line class="target-active" x1="-24" y1="24" x2="24" y2="-24"/></g><text class="component-label" x="-50" y="84">校正十字 B</text><text class="component-note" x="-44" y="102">斜十字角度</text></g>
+        <g transform="translate(720 285)"><rect class="component" x="-55" y="-75" width="110" height="150" rx="18"/><circle cx="0" cy="0" r="49" fill="#132734" stroke="#6f8b9a" stroke-width="2"/><g id="targetPattern"><line class="target-line" x1="-37" y1="0" x2="37" y2="0"/><line class="target-line" x1="0" y1="-37" x2="0" y2="37"/><line class="target-line" x1="-27" y1="-27" x2="27" y2="27"/><line class="target-line" x1="-27" y1="27" x2="27" y2="-27"/></g><circle id="targetSpot" class="target-dot" cx="0" cy="0" r="8"/><text class="component-label" x="-43" y="101">IR Catcher</text><text class="component-note" x="-41" y="119">觀測靶面</text></g>
+        <g><path d="M720 360V425" stroke="#73a9ff" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#arrow)"/><rect class="component" x="650" y="430" width="140" height="76" rx="15"/><circle cx="687" cy="468" r="21" fill="#071018" stroke="#73a9ff" stroke-width="4"/><circle cx="687" cy="468" r="8" fill="#73a9ff"/><text class="component-label" x="716" y="459">後方主攝影機</text><text class="component-note" x="716" y="480">看靶面像素</text></g>
+        <text class="beam-label" x="470" y="82">光線方向</text><text class="component-note" x="36" y="522">概念剖面 · 非實際尺寸 · 不代表真實光學折射模型</text>
+      </svg>
+      </div>
+      <aside class="controls">
+        <h3>操作概念模擬</h3><div class="sub">只改變本頁 SVG，不連接 Pi 或真實硬體</div>
+        <div class="control"><label for="light">光源強度 <output id="lightOut">65%</output></label><input id="light" type="range" min="15" max="100" value="65"></div>
+        <div class="control"><label for="mirrorA">偏轉鏡 A｜水平 <output id="mirrorAOut">0 px</output></label><input id="mirrorA" type="range" min="-35" max="35" value="0"></div>
+        <div class="control"><label for="mirrorB">偏轉鏡 B｜垂直 <output id="mirrorBOut">0 px</output></label><input id="mirrorB" type="range" min="-35" max="35" value="0"></div>
+        <div class="control"><label for="crossAInput">校正十字 A｜旋轉 <output id="crossAOut">0.0°</output></label><input id="crossAInput" type="range" min="-10" max="10" step="0.5" value="0"></div>
+        <div class="control"><label for="crossBInput">校正十字 B｜旋轉 <output id="crossBOut">0.0°</output></label><input id="crossBInput" type="range" min="-10" max="10" step="0.5" value="0"></div>
+        <div class="btns"><button id="alignBtn" type="button">回到共心米字</button><button id="misalignBtn" type="button">示範偏差</button></div>
+        <div class="sim-status"><strong id="simTitle">已對準示意</strong><span id="simDetail">兩組十字共心，偏移與角度皆在示意容差內。</span></div>
+        <p class="disclaimer">四因素映射是目前 PoC 的可辨識性契約，不等同正式設備的完整物理模型。真機仍需標定與交叉驗證。</p>
+      </aside>
+    </div>
+    <div class="legend"><span><i class="actual"></i>已實作：相機觀測與辨識串流</span><span><i class="concept"></i>概念示意：光路與手動調整效果</span></div>
+  </div>
+</section>
+
+<section id="recognition">
+  <div class="section-head"><div class="section-no">03 / RECOGNITION</div><div><h2>如何從影像得到調整提示</h2><p>辨識器只讀取 `/cam` 像素，不使用螢幕動畫參數或模擬真值；任何影像證據不足都不會被猜成「已對準」。</p></div></div>
+  <div class="pipeline">
+    <article class="step"><b>01 · ACQUIRE</b><h3>最新影格讀取</h3><p>訂閱 RTSP `/cam`，只保留最新 frame；處理落後時丟棄舊影格，避免 queue 累積延遲。</p></article>
+    <article class="step"><b>02 · NORMALIZE</b><h3>幾何與曝光</h3><p>保留 16:9 幾何、letterbox 至 640×640；以背景與百分位估計相對亮度，判斷曝光不足或過曝。</p></article>
+    <article class="step"><b>03 · FEATURES</b><h3>亮斑與四臂</h3><p>找亮斑連通元件；在亮斑周圍做 black-hat ridge 與 Hough line，分配至 0/45/90/135 四個 arm slot。</p></article>
+    <article class="step"><b>04 · TEMPORAL</b><h3>短期證據合併</h3><p>最多合併 2 個分析影格，約 0.2 秒；若亮斑跳動或角度差異過大，立即清除舊證據。</p></article>
+    <article class="step"><b>05 · REFERENCE</b><h3>相機空間校正</h3><p>扣除固定相機視角造成的 pixel offset 與 arm angle reference；只代表此相機位置，不代表毫米。</p></article>
+    <article class="step"><b>06 · DIAGNOSE</b><h3>四因素判斷</h3><p>偏轉鏡 A＝水平、B＝垂直；十字 A＝正十字角度、B＝斜十字角度。需 3 個穩定 frame 才顯示已對準。</p></article>
+    <article class="step"><b>07 · OVERLAY</b><h3>繁中影格標記</h3><p>把狀態、偏差、亮斑紅圈、藍色歷史軌跡與診斷數字燒錄在輸出影格。</p></article>
+    <article class="step"><b>08 · DELIVER</b><h3>RTSP／WebRTC</h3><p>以 H.264 640×640 @ 10fps 發佈 `/laser`，MediaMTX 同時提供 RTSP 與瀏覽器 WebRTC。</p></article>
+  </div>
+  <div class="method-grid">
+    <article class="method"><h3>偏移量</h3><p>以亮斑中心與兩組十字交點的差值建立水平／垂直調整量，再扣除固定相機參考偏差。</p><div class="formula">raw = spot − intersection<br>corrected = raw − camera_reference<br>|corrected| ≤ tolerance → 位置在容差內</div></article>
+    <article class="method"><h3>角度與信心</h3><p>每組十字由兩條相差約 90° 的 arm 組成。角度相對 camera reference 計算；臂線不完整、低信心或影像失效時保持追蹤狀態。</p><div class="formula">cross A = mean(slot 0°, slot 90°)<br>cross B = mean(slot 45°, slot 135°)<br>stable_frames = 3 before ALIGNED</div></article>
+  </div>
+  <div class="evidence-note"><strong>辨識方法定位：</strong>這是一套可解釋的 CPU/OpenCV 幾何視覺管線，不是 YOLO、分類神經網路或 Hailo 推論。每個操作提示都能回溯到像素、線段、交點、參考值與容差。</div>
+  <div class="detail-grid">
+    <article class="detail-step"><div class="num">01 / ACQUIRE & NORMALIZE</div><h3>最新影格、等比縮放與 ROI</h3><p>以 RTSP/TCP 訂閱 1280×720 `/cam`；reader 永遠只保留最新影格，避免排隊延遲。畫面等比 letterbox 至 640×640，再只分析固定的螢幕區域。</p><div class="params"><span class="param">input 1280×720@30</span><span class="param">output 640×640@10</span><span class="param">analysis 5 fps</span><span class="param">ROI 25,245,405,215</span></div></article>
+    <article class="detail-step"><div class="num">02 / RELATIVE EXPOSURE</div><h3>用每張影像自己的分布決定門檻</h3><p>不用固定灰階值。背景取 ROI 中位數，亮端取 99.9 percentile，暗端取 1 percentile；據此判斷曝光與產生亮／暗門檻，適應相機自動曝光變化。</p><div class="equation">spot_cut = background + 0.55 × (bright − background)<br>dark_cut = background − 0.45 × (background − dark)</div><div class="params"><span class="param">dynamic range ≥ 35</span><span class="param">bright &gt; 70</span><span class="param">sat fraction &lt; 25%</span></div></article>
+    <article class="detail-step"><div class="num">03 / SPOT CENTROID</div><h3>找亮斑而不是找最亮單點</h3><p>亮區先做 3×3 open／close，再選最大 8-connected component。面積不合理就拒絕；中心使用高於門檻的能量作權重，降低 halo 外形與單一 hot pixel 的影響。</p><div class="equation">spot = Σ((gray − spot_cut) × pixel_xy) / Σ(gray − spot_cut)</div><div class="params"><span class="param">area 40…20,000 px</span><span class="param">contrast ≥ 25</span><span class="param">intensity weighted</span></div></article>
+    <article class="detail-step"><div class="num">04 / LOCAL ARM MASK</div><h3>只在亮斑附近尋找米字暗臂</h3><p>以 9 px black-hat 找相對周圍更暗的窄 ridge，限制在亮斑周圍的圓環；中心亮斑本身挖洞排除，避免其邊緣產生各方向的假 Hough chord，也排除螢幕邊框。</p><div class="equation">radius = min(2.5 × √(spot_area/π) + 45, 120)<br>ridge_cut = max(0.35 × local_peak, 15)</div></article>
+    <article class="detail-step"><div class="num">05 / HOUGH + TLS REFIT</div><h3>Hough 粗找、總最小平方法精修</h3><p>Hough 先找候選線並分配到 0°／45°／90°／135°四個 slot；每個 slot 最多保留四個不同候選，再於線周圍 4 px 帶狀像素做迭代 TLS 精修。</p><div class="params"><span class="param">ρ step 1 px</span><span class="param">θ step 0.25°</span><span class="param">assign ±18°</span><span class="param">TLS 4 passes</span><span class="param">≥60 pixels</span><span class="param">converge &lt;0.01°</span></div></article>
+    <article class="detail-step"><div class="num">06 / COMMON INTERSECTION</div><h3>挑選真正共點的四條臂線</h3><p>候選不是單純取票數最高，而是測試組合後，以四線最小平方共同交點的 RMS residual 排序，support 只負責破同分；這可排除切過多個臂端點、但不穿越中心的假線。</p><div class="equation">solve (AᵀA)p = Aᵀρ<br>best = minimum crossing residual, then maximum support</div><div class="params"><span class="param">window residual ≤ 3 px</span></div></article>
+    <article class="detail-step"><div class="num">07 / BOUNDED TEMPORAL EVIDENCE</div><h3>只合併極短時間內的臂線證據</h3><p>米字常因光暈只在單張顯露二至三臂，因此 union 最近兩張 arm mask，約 0.2 秒。只要亮斑跳動或角度不連續，就清空歷史，不讓舊臂線撐住現在的判斷。</p><div class="params"><span class="param">history 2 frames</span><span class="param">≈0.2 s</span><span class="param">spot jump ≤25 px</span><span class="param">angle delta ≤10°</span></div></article>
+    <article class="detail-step"><div class="num">08 / REFERENCE, DIAGNOSE, PUBLISH</div><h3>相機參考校正、四因素診斷與輸出</h3><p>原始偏移與臂線角度保留不變；診斷階段才扣除這組固定相機／螢幕的 reference。超出容差產生修正方向；所有因素連續三次在容差且信心足夠，才可顯示已對準。</p><div class="equation">offset_ref = (7.423, 24.675) px<br>arm_ref = [177.854°, 44.557°, 96.570°, 137.638°]<br>offset tol = 6 px · angle tol = 2.5° · confidence ≥ 0.20</div></article>
+  </div>
+  <div class="fail-grid"><div><strong>曝光不可用</strong>underexposed／overexposed／flat → 追蹤中。</div><div><strong>特徵不完整</strong>無亮斑、面積異常、少於四臂或無交點 → 不判定。</div><div><strong>時間失效</strong>資料超過 1000 ms、來源中斷或 scene discontinuity → 清除舊證據。</div><div><strong>物理界線</strong>目前只輸出 camera pixel／image-space degree；mm 與 calibration_id 維持 null。</div></div>
+</section>
+
+<section id="quest">
+  <div class="section-head"><div class="section-no">04 / QUEST 3 DISPLAY</div><div><h2>影像與辨識文字分流，讓操作提示保持可讀</h2><p>Quest 3 不依賴影片中燒錄的小字。WebRTC 負責低延遲影像，現有 JSON API 另外提供狀態與調整項目，由 Quest 端以大字 UI 疊加。</p></div></div>
+  <div class="quest-grid">
+    <article class="quest-flow">
+      <span class="phase-badge">建議下一階段｜尚未部署至 Quest 3</span>
+      <h3>最小整合架構</h3>
+      <div class="flow-row"><div class="flow-box"><b>VIDEO CHANNEL</b><strong>WebRTC `/cam` 或 `/laser`</strong><span>只負責即時畫面；正式操作模式建議用乾淨的 `/cam`。</span></div><div class="flow-arrow">→</div><div class="flow-box"><b>QUEST VIDEO SURFACE</b><strong>影像平面</strong><span>維持原始幾何，不讓字體大小被影片解析度綁定。</span></div></div>
+      <div class="flow-row"><div class="flow-box"><b>DATA CHANNEL</b><strong>`/api/laser/latest`</strong><span>第一階段每 200 ms 輪詢，對應 5 fps 分析頻率。</span></div><div class="flow-arrow">→</div><div class="flow-box"><b>QUEST UI CANVAS</b><strong>狀態＋操作指示</strong><span>讀取 status_text、findings、seq、valid、stale、age_ms。</span></div></div>
+      <div class="quest-rule"><div><strong>新鮮度閘門</strong>只接受較新的 seq；stale 或 invalid 立即清除舊指令。</div><div><strong>兩層資訊</strong>操作員只看方向；工程模式才顯示 px、角度、信心與 age。</div><div><strong>後續升級</strong>需要更低延遲時，再把 HTTP polling 升級成 WebSocket push。</div></div>
+    </article>
+    <article class="operator-panel">
+      <h3>Quest 操作員大字面板示意</h3>
+      <p class="disclaimer">面板放在影像上方或側邊，避免遮住 IR Catcher；字體大小、距離及位置由 Quest 端調整。</p>
+      <div class="operator-screen"><div class="operator-status">請調整</div><div class="operator-line">偏轉鏡 B：向上<small>16.1 px｜工程數值可隱藏</small></div><div class="operator-line">偏轉鏡 A：向左<small>10.7 px｜工程數值可隱藏</small></div></div>
+      <div class="legend"><span><i class="actual"></i>aligned：綠色「已對準」</span><span><i class="concept"></i>stale：紅色「影像中斷」</span></div>
+    </article>
+  </div>
+</section>
+
+<section id="platform">
+  <div class="section-head"><div class="section-no">05 / PLATFORM SPECS</div><div><h2>完整硬體 BOM、實機規格與本次參與範圍</h2><p>規格同時標示「2026-12-02 實機唯讀盤點」與「採購／裝配紀錄」。感測器最大能力、現行串流設定及是否參與本次辨識分開列示。</p></div></div>
+  <div class="hat-answer"><div class="answer">HAT+：未使用</div><div><h3>本次光學辨識由 Pi 5 CPU＋OpenCV 執行</h3><p>Hailo-8／AI HAT+ 已安裝、PCIe 枚舉與 runtime 皆正常，但目前沒有載入 HEF、沒有執行 YOLO，也沒有送 tensor 到 Hailo。它是未來深度學習擴充資源，不是這次成果的運算來源。</p></div></div>
+  <div class="bom-wrap"><table class="bom"><thead><tr><th>硬體</th><th>實際規格／識別</th><th>本次角色</th><th>參與狀態</th><th>證據層級</th></tr></thead><tbody>
+    <tr><td>Raspberry Pi 5</td><td>Model B Rev 1.1／8GB／4× Cortex-A76 @ 2.4GHz</td><td>RTSP 接收、CPU/OpenCV 幾何辨識、overlay、API、H.264 發佈</td><td><span class="use-yes">核心運算</span></td><td>實機 OS／lscpu</td></tr>
+    <tr><td>Camera Module 3 Wide</td><td>Camera 0／Sony IMX708 Wide／4608×2592／10-bit</td><td>唯一的 `/cam` 影像來源；現行 1280×720 @ 30fps</td><td><span class="use-yes">影像來源</span></td><td>rpicam＋service log</td></tr>
+    <tr><td>AI HAT+ 26 TOPS</td><td>Hailo-8／PCIe／firmware 4.23.0／hailo-all 5.1.1</td><td>保留給 YOLO、pose 或其他神經網路；本次未載入模型</td><td><span class="use-no">未參與辨識</span></td><td>lspci＋hailortcli</td></tr>
+    <tr><td>第二顆 CSI 相機</td><td>Camera 1／Sony IMX219／3280×2464／10-bit RGGB</td><td>系統可用的次相機；本次光學管線沒有開啟它</td><td><span class="use-no">未參與辨識</span></td><td>rpicam camera list</td></tr>
+    <tr><td>5 吋 HDMI 顯示器</td><td>HDMI-A-1／800×480 @ 60.048Hz／EDID 150×100mm</td><td>顯示米字、亮斑與光學模擬目標，供主相機實拍</td><td><span class="use-yes">目標產生</span></td><td>wlr-randr live</td></tr>
+    <tr><td>儲存／散熱／電源</td><td>SanDisk microSDXC V30 A2 256GB／PWM fan／27W USB-C 5V/5A</td><td>OS 與服務、持續散熱及供電；不是辨識演算法本身</td><td><span class="use-support">平台支援</span></td><td>OS＋採購／裝配紀錄</td></tr>
+  </tbody></table></div>
+  <div class="spec-grid" style="margin-top:18px">
+    <article class="spec-card"><h3>Raspberry Pi 5</h3><div class="spec-sub">COMPUTE PLATFORM · LIVE VERIFIED</div><dl class="spec-list"><div class="spec-row"><dt>板型</dt><dd>Model B Rev 1.1</dd></div><div class="spec-row"><dt>SoC／CPU</dt><dd>BCM2712／Cortex-A76</dd></div><div class="spec-row"><dt>核心／時脈</dt><dd>4 cores／最高 2.4GHz</dd></div><div class="spec-row"><dt>記憶體</dt><dd>8GB class／8.454GB OS</dd></div><div class="spec-row"><dt>架構</dt><dd>aarch64</dd></div><div class="spec-row"><dt>OS</dt><dd>Debian 13 (trixie)</dd></div><div class="spec-row"><dt>Kernel</dt><dd>6.18.34+rpt-rpi-2712</dd></div><div class="spec-row"><dt>本次用途</dt><dd>CPU/OpenCV 全流程</dd></div></dl></article>
+    <article class="spec-card"><h3>Camera 0｜IMX708 Wide</h3><div class="spec-sub">PRIMARY INPUT · LIVE VERIFIED</div><dl class="spec-list"><div class="spec-row"><dt>產品</dt><dd>Camera Module 3 Wide</dd></div><div class="spec-row"><dt>Sensor</dt><dd>Sony IMX708 Wide</dd></div><div class="spec-row"><dt>最大模式</dt><dd>4608×2592 @ 30</dd></div><div class="spec-row"><dt>其他模式</dt><dd>2304×1296／1536×864</dd></div><div class="spec-row"><dt>Raw</dt><dd>10-bit SBGGR</dd></div><div class="spec-row"><dt>介面</dt><dd>MIPI CSI-2</dd></div><div class="spec-row"><dt>目前輸出</dt><dd>1280×720 @ 30</dd></div><div class="spec-row"><dt>編碼</dt><dd>H.264 Baseline／4Mbps</dd></div><div class="spec-row"><dt>色彩</dt><dd>YUV420p／BT.709</dd></div></dl></article>
+    <article class="spec-card"><h3>AI HAT+｜Hailo-8</h3><div class="spec-sub">AVAILABLE, NOT USED HERE</div><dl class="spec-list"><div class="spec-row"><dt>產品級別</dt><dd>AI HAT+ 26 TOPS</dd></div><div class="spec-row"><dt>晶片</dt><dd>Hailo-8</dd></div><div class="spec-row"><dt>連接</dt><dd>PCIe／0001:01:00.0</dd></div><div class="spec-row"><dt>Firmware</dt><dd>4.23.0</dd></div><div class="spec-row"><dt>hailort</dt><dd>4.23.0</dd></div><div class="spec-row"><dt>hailo-all</dt><dd>5.1.1</dd></div><div class="spec-row"><dt>HEF 模型</dt><dd>本次未載入</dd></div><div class="spec-row"><dt>本次算力占比</dt><dd>0%</dd></div></dl></article>
+    <article class="spec-card"><h3>Camera 1｜IMX219</h3><div class="spec-sub">SECONDARY INPUT · DETECTED</div><dl class="spec-list"><div class="spec-row"><dt>Sensor</dt><dd>Sony IMX219</dd></div><div class="spec-row"><dt>最大模式</dt><dd>3280×2464 @ 21.19</dd></div><div class="spec-row"><dt>1080p 模式</dt><dd>1920×1080 @ 47.57</dd></div><div class="spec-row"><dt>高速模式</dt><dd>640×480 @ 200.16</dd></div><div class="spec-row"><dt>Raw</dt><dd>10-bit RGGB</dd></div><div class="spec-row"><dt>介面</dt><dd>MIPI CSI-2</dd></div><div class="spec-row"><dt>本次用途</dt><dd>未開啟／未取像</dd></div></dl></article>
+    <article class="spec-card"><h3>顯示／光學目標</h3><div class="spec-sub">TARGET GENERATOR · LIVE VERIFIED</div><dl class="spec-list"><div class="spec-row"><dt>連接埠</dt><dd>HDMI-A-1</dd></div><div class="spec-row"><dt>識別</dt><dd>Addi-Data 0x0004</dd></div><div class="spec-row"><dt>物理 EDID</dt><dd>150×100mm</dd></div><div class="spec-row"><dt>目前模式</dt><dd>800×480 @ 60.048Hz</dd></div><div class="spec-row"><dt>EDID preferred</dt><dd>800×480 @ 65.681Hz</dd></div><div class="spec-row"><dt>Transform／Scale</dt><dd>normal／1.0</dd></div><div class="spec-row"><dt>本次用途</dt><dd>米字與亮斑目標</dd></div></dl></article>
+    <article class="spec-card"><h3>平台支援硬體</h3><div class="spec-sub">STORAGE · COOLING · POWER · LAN</div><dl class="spec-list"><div class="spec-row"><dt>microSD</dt><dd>SanDisk V30 A2 256GB</dd></div><div class="spec-row"><dt>OS 容量</dt><dd>256,003,538,944 bytes</dd></div><div class="spec-row"><dt>散熱</dt><dd>PWM fan／state 1 of 4</dd></div><div class="spec-row"><dt>近期溫度</dt><dd>約 54～56°C</dd></div><div class="spec-row"><dt>電源紀錄</dt><dd>27W USB-C 5V/5A</dd></div><div class="spec-row"><dt>網路</dt><dd>Wi-Fi／192.168.1.109</dd></div><div class="spec-row"><dt>歷史旗標</dt><dd>0x50000 曾欠壓／節流</dd></div></dl></article>
+  </div>
+  <div class="evidence-note"><strong>現行實際資料路徑：</strong>IMX708 Wide → H.264 1280×720 @ 30 fps `/cam` → Raspberry Pi 5 CPU/OpenCV 5 fps 分析 → H.264 640×640 @ 10 fps `/laser` ＋ read-only JSON API `:8091`。Hailo-8 與 IMX219 都已被系統偵測，但這條光學辨識路徑沒有呼叫它們。</div>
+  <div class="evidence-note" style="border-left-color:var(--amber);background:rgba(255,202,102,.06)"><strong>供電注意：</strong>`get_throttled=0x50000` 表示本次開機期間曾發生欠壓與節流；目前低位元未顯示正在欠壓，但主管版保留此風險，不把平台描述成永遠無供電事件。</div>
+</section>
+
+<section id="results">
+  <div class="section-head"><div class="section-no">06 / VERIFIED RESULTS</div><div><h2>目前可被證據支持的成果</h2><p>數字來自本機測試與 Pi 5 正式 live 驗收；coverage 是這段影片可量測比例，不宣稱真實設備準確率。</p></div></div>
+  <div class="kpis"><div class="kpi"><strong>619</strong><span>完整自動測試 PASS</span></div><div class="kpi"><strong>66.7%</strong><span>固定 live clip 可量測 coverage</span></div><div class="kpi"><strong>131 ms</strong><span>API age median</span></div><div class="kpi"><strong>216 ms</strong><span>API age P95</span></div><div class="kpi"><strong>57.1°C</strong><span>驗收時 CPU 溫度</span></div></div>
+</section>
+
+<section id="boundary">
+  <div class="section-head"><div class="section-no">07 / ENGINEERING BOUNDARY</div><div><h2>主管決策所需的邊界</h2><p>目前成果證明軟體與影像管線可行；不把模擬器結果包裝成正式光學精度或自動控制成果。</p></div></div>
+  <div class="boundary">
+    <article class="card yes"><h3>✓ 現在已證明</h3><ul><li>相機 RTSP 可持續讀取與低延遲處理</li><li>十字／米字特徵可從實拍像素辨識</li><li>四因素狀態可產生繁中操作提示</li><li>RTSP、WebRTC、Latest JSON 可同時提供</li><li>Pi 5 負載、溫度與供電狀態可控</li></ul></article>
+    <article class="card no"><h3>△ 仍需下一階段驗證</h3><ul><li>真實雷射波長、功率與鏡頭防護</li><li>IR Catcher 真實透射／散射特性</li><li>四點 homography：camera pixel → mm</li><li>mm → 鏡座方向／旋鈕圈數的實驗標定</li><li>兩鏡與多自由度的可觀測性</li><li>致動器閉環與正式安全互鎖</li></ul></article>
+  </div>
+</section>
+</main>
+<footer><div class="wrap footer-row"><span>光學零件智慧校正 PoC · 技術成果展示 · 2026-12-02</span><span>Evidence-first · Camera-reference pixels only · No physical calibration claim</span></div></footer>
+<script>
+(() => {
+  const model={light:65,mirrorA:0,mirrorB:0,crossA:0,crossB:0};
+  const ids=['light','mirrorA','mirrorB','crossAInput','crossBInput'];
+  const $=id=>document.getElementById(id);
+  function value(id){return Number($(id).value)}
+  function render(){
+    model.light=value('light');model.mirrorA=value('mirrorA');model.mirrorB=value('mirrorB');model.crossA=value('crossAInput');model.crossB=value('crossBInput');
+    $('lightOut').value=model.light+'%';$('mirrorAOut').value=model.mirrorA+' px';$('mirrorBOut').value=model.mirrorB+' px';$('crossAOut').value=model.crossA.toFixed(1)+'°';$('crossBOut').value=model.crossB.toFixed(1)+'°';
+    const alpha=.25+.75*(model.light/100);$('beamPath').style.opacity=alpha;$('beamPath').style.strokeWidth=(2+model.light/18).toFixed(1);$('sourceLamp').style.opacity=alpha;
+    $('mirrorALine').setAttribute('transform',`rotate(${model.mirrorA*.22} 275 95)`);$('mirrorBLine').setAttribute('transform',`rotate(${model.mirrorB*.22} 275 285)`);
+    $('crossA').setAttribute('transform',`rotate(${model.crossA})`);$('crossB').setAttribute('transform',`rotate(${model.crossB})`);
+    $('targetSpot').setAttribute('cx',String(model.mirrorA));$('targetSpot').setAttribute('cy',String(model.mirrorB));$('targetPattern').setAttribute('transform',`rotate(${(model.crossA+model.crossB)/2})`);
+    const positional=Math.hypot(model.mirrorA,model.mirrorB), angular=Math.max(Math.abs(model.crossA),Math.abs(model.crossB));
+    const aligned=positional<=6 && angular<=2.5;
+    $('simTitle').textContent=aligned?'已對準示意':'需要調整示意';
+    $('simTitle').style.color=aligned?'var(--green)':'var(--amber)';
+    $('simDetail').textContent=aligned?'兩組十字共心，偏移與角度皆在示意容差內。':`位置偏移 ${positional.toFixed(1)} px；最大角度偏差 ${angular.toFixed(1)}°。`;
+  }
+  ids.forEach(id=>$(id).addEventListener('input',render));
+  $('alignBtn').addEventListener('click',()=>{$('mirrorA').value=0;$('mirrorB').value=0;$('crossAInput').value=0;$('crossBInput').value=0;render()});
+  $('misalignBtn').addEventListener('click',()=>{$('mirrorA').value=24;$('mirrorB').value=-18;$('crossAInput').value=6;$('crossBInput').value=-5;render()});
+  render();
+})();
+</script>
+</body>
+</html>

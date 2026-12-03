@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Raspberry Pi 5 即時影像與辨識 API｜架構及串接指南</title>
+<style>
+:root{--bg:#050b11;--surface:#0b1620;--surface2:#0f1e2a;--line:#243b4b;--text:#edf8fb;--muted:#9db3c0;--cyan:#52d9e8;--green:#5ce19a;--amber:#ffd166;--red:#ff6f82;--violet:#b69cff;--code:#061018;--shadow:0 20px 65px rgba(0,0,0,.32)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 15% 0,rgba(82,217,232,.1),transparent 30%),radial-gradient(circle at 90% 12%,rgba(182,156,255,.08),transparent 26%),var(--bg);color:var(--text);font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;line-height:1.65}a{color:var(--cyan)}code,pre,.mono{font-family:ui-monospace,"Cascadia Code","SFMono-Regular",Consolas,monospace}.wrap{width:min(1220px,calc(100% - 32px));margin:auto}.top{position:sticky;top:0;z-index:20;background:rgba(5,11,17,.9);backdrop-filter:blur(14px);border-bottom:1px solid rgba(82,217,232,.15)}.top .wrap{min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:18px}.brand{font-weight:900;letter-spacing:.03em}.brand span{color:var(--cyan)}nav{display:flex;gap:16px;flex-wrap:wrap}nav a{color:var(--muted);font-size:13px;text-decoration:none}nav a:hover{color:var(--text)}
+.hero{padding:72px 0 42px;display:grid;grid-template-columns:1.25fr .75fr;gap:24px}.eyebrow{color:var(--cyan);font:800 12px ui-monospace,monospace;letter-spacing:.13em}.live-dot{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--green);box-shadow:0 0 14px var(--green)}h1{font-size:clamp(38px,6vw,68px);line-height:1.08;letter-spacing:-.04em;margin:16px 0 18px}.lead{font-size:clamp(17px,2vw,21px);color:#bfd1da;max-width:780px}.hero-card,.card,.diagram,.endpoint,.callout{background:linear-gradient(145deg,rgba(15,30,42,.97),rgba(8,20,29,.97));border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}.hero-card{padding:22px}.hero-card h2{margin:0 0 12px;font-size:17px}.quick{display:grid;gap:9px}.quick a{display:block;border:1px solid #2a4b5f;background:#0a1923;border-radius:12px;padding:11px 13px;text-decoration:none;font-weight:800;overflow-wrap:anywhere}.quick a small{display:block;color:var(--muted);font-weight:500;margin-top:2px}.badge-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:22px}.badge{border:1px solid rgba(82,217,232,.3);background:rgba(82,217,232,.07);border-radius:999px;padding:5px 10px;color:#bff5fa;font-size:12px}
+section{padding:40px 0;scroll-margin-top:66px}.head{display:grid;grid-template-columns:165px 1fr;gap:24px;margin-bottom:22px}.num{color:var(--cyan);font:800 12px ui-monospace,monospace;letter-spacing:.12em}.head h2{font-size:clamp(27px,4vw,42px);line-height:1.2;margin:0 0 7px}.head p{margin:0;color:var(--muted);max-width:820px}.diagram{padding:18px;overflow:auto}.diagram svg{display:block;width:100%;min-width:920px;height:auto}.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;color:var(--muted);font-size:12px}.legend i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}.card{padding:18px;box-shadow:none}.card h3{margin:0 0 7px;font-size:16px}.card p,.card li{color:var(--muted);font-size:13px}.card ul{padding-left:18px;margin:8px 0 0}
+.endpoint-list{display:grid;gap:14px}.endpoint{padding:20px;box-shadow:none}.endpoint-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.endpoint h3{margin:0;font-size:18px}.method{display:inline-flex;border-radius:7px;padding:4px 8px;background:rgba(92,225,154,.1);border:1px solid rgba(92,225,154,.4);color:var(--green);font:900 11px ui-monospace,monospace}.url{margin:9px 0;background:var(--code);border:1px solid #193445;border-radius:10px;padding:10px 12px;color:#c9f7fa;overflow:auto;font-size:13px}.endpoint p{color:var(--muted);font-size:14px;margin:8px 0}.status-codes{display:flex;gap:7px;flex-wrap:wrap}.status-codes span{font:700 11px ui-monospace,monospace;border:1px solid #345264;border-radius:999px;padding:3px 8px;color:#bfd3dd}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.code-card{min-width:0}.code-title{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}.code-title h3{margin:0;font-size:16px}.copy{border:1px solid #355569;background:#112737;color:var(--text);border-radius:9px;padding:6px 10px;cursor:pointer;font-size:12px;font-weight:800}.copy:hover{border-color:var(--cyan)}pre{margin:0;background:var(--code);border:1px solid #193445;border-radius:13px;padding:15px;overflow:auto;color:#c6f7fa;font-size:12px;line-height:1.6;min-height:190px}.callout{padding:17px 19px;margin-top:16px;border-left:4px solid var(--amber);box-shadow:none}.callout strong{color:var(--amber)}.callout p{margin:3px 0;color:var(--muted);font-size:13px}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:17px;background:#09141d}table{width:100%;border-collapse:collapse;min-width:880px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid rgba(157,179,192,.13);padding:11px 13px;font-size:12px}th{position:sticky;top:0;background:#102431;color:var(--cyan);font:850 11px ui-monospace,monospace}td{color:var(--muted)}td:first-child{color:var(--text);font-weight:800}.null{color:var(--amber)}.group{color:var(--violet);font-weight:800}.flow-rules{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.rule{border:1px solid var(--line);background:#091721;border-radius:15px;padding:17px}.rule h3{margin:0 0 7px;font-size:16px}.rule p{margin:0;color:var(--muted);font-size:13px}.good{border-left:3px solid var(--green)}.warn{border-left:3px solid var(--amber)}.danger{border-left:3px solid var(--red)}
+footer{border-top:1px solid var(--line);margin-top:38px;padding:25px 0 42px;color:var(--muted);font-size:12px}.footer-row{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
+@media(max-width:900px){.hero{grid-template-columns:1fr}.head{grid-template-columns:1fr;gap:6px}.cards,.tabs{grid-template-columns:1fr}.flow-rules{grid-template-columns:1fr}}
+@media(max-width:600px){.wrap{width:min(100% - 20px,1220px)}nav{display:none}.hero{padding-top:45px}.endpoint-head{flex-direction:column}.top .wrap{min-height:52px}h1{font-size:39px}}
+@media print{.top,.copy{display:none!important}body{background:white;color:#182630}.hero-card,.card,.diagram,.endpoint,.callout,.rule{box-shadow:none;background:white}.lead,.head p,.card p,.endpoint p,.rule p,td,footer{color:#405965}section{break-inside:avoid}.wrap{width:100%}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="brand"><span>PI 5</span> LIVE VISION API</div><nav><a href="#architecture">架構</a><a href="#apis">API 清單</a><a href="#examples">呼叫範例</a><a href="#contract">欄位契約</a><a href="#rules">串接規則</a></nav></div></header>
+<main class="wrap">
+<section class="hero">
+  <div><div class="eyebrow"><span class="live-dot"></span>RASPBERRY PI 5 · WEBRTC · READ-ONLY JSON API</div><h1>即時影像與辨識 API<br>架構及串接指南</h1><p class="lead">說明相機影像如何經由 RTSP、CPU/OpenCV 辨識、H.264 WebRTC 與 Latest-State JSON API 送到瀏覽器或 Quest 3，並提供可直接複製的呼叫範例。</p><div class="badge-row"><span class="badge">Contract v2</span><span class="badge">唯讀 GET / HEAD</span><span class="badge">Fail-closed</span><span class="badge">LAN 192.168.1.109</span><span class="badge">不含金鑰</span></div></div>
+  <aside class="hero-card"><h2>快速入口</h2><div class="quick"><a href="http://192.168.1.109:8091/quest/">整合監看 HTML<small>影像＋大字狀態＋API JSON</small></a><a href="http://192.168.1.109:8091/api/laser/latest">Latest JSON API<small>目前最新辨識結果</small></a><a href="http://192.168.1.109:8889/laser/">辨識 WebRTC<small>640×640 H.264 疊圖</small></a><a href="http://192.168.1.109:8889/cam/">原始 WebRTC<small>1280×720 H.264</small></a></div></aside>
+</section>
+
+<section id="architecture"><div class="head"><div class="num">01 / ARCHITECTURE</div><div><h2>資料從相機到瀏覽器的完整路徑</h2><p>相機來源與辨識輸出都由 MediaMTX 提供；辨識器只訂閱 `/cam`，不直接占用 CSI 裝置。API 與 `/laser` 由同一 detector process 產生，因此 `seq`、JSON 與當前 JPEG 具有一致性契約。</p></div></div>
+<div class="diagram"><svg viewBox="0 0 1160 610" role="img" aria-label="Raspberry Pi 5 即時影像與 API 架構圖">
+<defs><pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#172b38" stroke-width="1"/></pattern><marker id="arrowC" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#52d9e8"/></marker><marker id="arrowG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#5ce19a"/></marker></defs>
+<rect width="1160" height="610" rx="16" fill="#061018"/><rect width="1160" height="610" rx="16" fill="url(#grid)"/>
+<rect x="24" y="34" width="1112" height="430" rx="18" fill="none" stroke="#ffd166" stroke-dasharray="9 6"/><text x="46" y="62" fill="#ffd166" font-size="13" font-family="monospace" font-weight="800">RASPBERRY PI 5 · 192.168.1.109</text>
+<!-- arrows behind boxes -->
+<path d="M190 177H275" stroke="#52d9e8" stroke-width="3" marker-end="url(#arrowC)"/><path d="M435 177H515" stroke="#52d9e8" stroke-width="3" marker-end="url(#arrowC)"/><path d="M675 177H755" stroke="#5ce19a" stroke-width="3" marker-end="url(#arrowG)"/><path d="M595 227V315" stroke="#5ce19a" stroke-width="3" marker-end="url(#arrowG)"/><path d="M675 365H755" stroke="#52d9e8" stroke-width="3" marker-end="url(#arrowC)"/><path d="M915 177H1030V500H980" stroke="#52d9e8" stroke-width="3" fill="none" marker-end="url(#arrowC)"/><path d="M915 365H1030V530H980" stroke="#5ce19a" stroke-width="3" fill="none" marker-end="url(#arrowG)"/>
+<!-- boxes -->
+<g><rect x="50" y="125" width="140" height="105" rx="12" fill="#0f172a"/><rect x="50" y="125" width="140" height="105" rx="12" fill="rgba(30,41,59,.65)" stroke="#94a3b8" stroke-width="2"/><text x="120" y="157" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">IMX708 Wide</text><text x="120" y="181" text-anchor="middle" fill="#9db3c0" font-size="11">Camera Module 3</text><text x="120" y="202" text-anchor="middle" fill="#9db3c0" font-size="10">MIPI CSI-2</text></g>
+<g><rect x="275" y="125" width="160" height="105" rx="12" fill="#0f172a"/><rect x="275" y="125" width="160" height="105" rx="12" fill="rgba(120,53,15,.25)" stroke="#ffd166" stroke-width="2"/><text x="355" y="157" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">Camera Publisher</text><text x="355" y="181" text-anchor="middle" fill="#9db3c0" font-size="11">pi-camera-rtsp.service</text><text x="355" y="202" text-anchor="middle" fill="#ffd166" font-size="10">H.264 1280×720 @30</text></g>
+<g><rect x="515" y="112" width="160" height="118" rx="12" fill="#0f172a"/><rect x="515" y="112" width="160" height="118" rx="12" fill="rgba(251,146,60,.18)" stroke="#fb923c" stroke-width="2"/><text x="595" y="145" text-anchor="middle" fill="#edf8fb" font-size="15" font-weight="800">MediaMTX</text><text x="595" y="170" text-anchor="middle" fill="#fb923c" font-size="12">RTSP /cam</text><text x="595" y="192" text-anchor="middle" fill="#9db3c0" font-size="10">:8554 RTSP</text><text x="595" y="210" text-anchor="middle" fill="#9db3c0" font-size="10">:8889 WebRTC</text></g>
+<g><rect x="515" y="315" width="160" height="105" rx="12" fill="#0f172a"/><rect x="515" y="315" width="160" height="105" rx="12" fill="rgba(6,78,59,.38)" stroke="#5ce19a" stroke-width="2"/><text x="595" y="347" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">CPU / OpenCV</text><text x="595" y="371" text-anchor="middle" fill="#9db3c0" font-size="11">laser detector</text><text x="595" y="392" text-anchor="middle" fill="#5ce19a" font-size="10">分析 5 fps · Fail-closed</text></g>
+<g><rect x="755" y="125" width="160" height="105" rx="12" fill="#0f172a"/><rect x="755" y="125" width="160" height="105" rx="12" fill="rgba(6,78,59,.38)" stroke="#5ce19a" stroke-width="2"/><text x="835" y="157" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">Overlay Encoder</text><text x="835" y="181" text-anchor="middle" fill="#9db3c0" font-size="11">ffmpeg / libx264</text><text x="835" y="202" text-anchor="middle" fill="#5ce19a" font-size="10">/laser 640×640 @10</text></g>
+<g><rect x="755" y="315" width="160" height="105" rx="12" fill="#0f172a"/><rect x="755" y="315" width="160" height="105" rx="12" fill="rgba(76,29,149,.36)" stroke="#b69cff" stroke-width="2"/><text x="835" y="347" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">LatestStore + API</text><text x="835" y="371" text-anchor="middle" fill="#9db3c0" font-size="11">contract v2 · seq-bound</text><text x="835" y="392" text-anchor="middle" fill="#b69cff" font-size="10">HTTP :8091 · read-only</text></g>
+<g><rect x="780" y="490" width="200" height="85" rx="12" fill="#0f172a"/><rect x="780" y="490" width="200" height="85" rx="12" fill="rgba(8,51,68,.42)" stroke="#52d9e8" stroke-width="2"/><text x="880" y="521" text-anchor="middle" fill="#edf8fb" font-size="14" font-weight="800">Browser / Quest 3</text><text x="880" y="545" text-anchor="middle" fill="#9db3c0" font-size="11">WebRTC + JSON polling</text><text x="880" y="563" text-anchor="middle" fill="#52d9e8" font-size="10">影像與文字分流</text></g>
+<text x="220" y="164" fill="#52d9e8" font-size="9" font-family="monospace">RAW → H.264</text><text x="454" y="164" fill="#52d9e8" font-size="9" font-family="monospace">PUBLISH</text><text x="689" y="164" fill="#5ce19a" font-size="9" font-family="monospace">ANNOTATED</text><text x="610" y="279" fill="#5ce19a" font-size="9" font-family="monospace">SUBSCRIBE /cam</text><text x="690" y="352" fill="#52d9e8" font-size="9" font-family="monospace">STATE</text>
+</svg><div class="legend"><span><i style="background:var(--cyan)"></i>影像／傳輸</span><span><i style="background:var(--green)"></i>辨識／發布</span><span><i style="background:var(--violet)"></i>狀態／API</span><span><i style="background:var(--amber)"></i>Pi 內部邊界</span></div></div>
+<div class="cards"><article class="card"><h3>影像平面</h3><p><code>/cam</code> 是原始 16:9 相機影像；<code>/laser</code> 是 640×640 letterbox 辨識疊圖。RTSP 適合程式，WebRTC 適合瀏覽器。</p></article><article class="card"><h3>資料平面</h3><p><code>/api/laser/latest</code> 提供最新狀態。瀏覽器約每 200 ms 輪詢，依 <code>seq</code>、<code>valid</code>、<code>stale</code>、<code>age_ms</code> 決定是否顯示指令。</p></article><article class="card"><h3>一致性與安全</h3><p>JPEG 必須帶當前 <code>seq</code>；舊序號回 409，不會偷換成另一張影像。寫入方法一律 405，頁面只讀、不控制硬體。</p></article></div>
+</section>
+
+<section id="apis"><div class="head"><div class="num">02 / API LIST</div><div><h2>HTTP API 與即時影像端點</h2><p>HTTP API 使用 port 8091；MediaMTX RTSP 使用 8554，瀏覽器 WebRTC 使用 8889。所有位址只適用於目前 LAN。</p></div></div><div class="endpoint-list">
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">GET / HEAD</span><h3>服務健康狀態</h3></div><div class="status-codes"><span>200 JSON</span></div></div><div class="url">http://192.168.1.109:8091/healthz</div><p>檢查 API process 是否存活，回傳 contract 版本、服務名稱、目前 seq、來源、uptime 與 stale 門檻。它代表服務活著，不等於辨識一定有效。</p></article>
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">GET / HEAD</span><h3>最新辨識結果</h3></div><div class="status-codes"><span>200 JSON</span><span>503 store unavailable</span></div></div><div class="url">http://192.168.1.109:8091/api/laser/latest</div><p>主要整合端點。回傳 contract v2 的最新 snapshot；每次回應都應重新檢查 <code>seq</code>、<code>valid</code>、<code>stale</code> 與 <code>age_ms</code>。</p></article>
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">GET / HEAD</span><h3>與 seq 綁定的辨識 JPEG</h3></div><div class="status-codes"><span>200 image/jpeg</span><span>400 bad seq</span><span>409 superseded</span></div></div><div class="url">http://192.168.1.109:8091/api/laser/frame.jpg?seq=2044</div><p>先從 latest 讀取 <code>jpeg_url</code>，再立即請求。若該 seq 已被新影格取代，API 回 409，絕不回傳不相符影像。</p></article>
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">GET / HEAD</span><h3>整合監看 HTML</h3></div><div class="status-codes"><span>200 HTML</span></div></div><div class="url">http://192.168.1.109:8091/quest<br>http://192.168.1.109:8091/quest/</div><p>兩種路徑皆可用。整合 WebRTC 影像、大字狀態、工程欄位與原始 JSON；頁面本身只讀。</p></article>
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">RTSP</span><h3>程式／播放器影像</h3></div><div class="status-codes"><span>H.264</span><span>TCP 建議</span></div></div><div class="url">rtsp://192.168.1.109:8554/cam<br>rtsp://192.168.1.109:8554/laser</div><p><code>/cam</code>：1280×720 @30；<code>/laser</code>：640×640 @10。OpenCV、ffmpeg、ffprobe、VLC 或 GStreamer 可使用。</p></article>
+<article class="endpoint"><div class="endpoint-head"><div><span class="method">WEBRTC</span><h3>瀏覽器影像</h3></div><div class="status-codes"><span>Browser</span><span>MediaMTX</span></div></div><div class="url">http://192.168.1.109:8889/cam/<br>http://192.168.1.109:8889/laser/</div><p>直接由瀏覽器開啟。這些不是 JSON API，而是 MediaMTX 提供的 WebRTC 播放頁。</p></article>
+</div><div class="callout"><strong>唯讀限制：</strong><p><code>POST</code>、<code>PUT</code>、<code>PATCH</code>、<code>DELETE</code> 一律回 HTTP 405。API 不提供相機、雷射、伺服器或硬體控制功能。</p></div></section>
+
+<section id="examples"><div class="head"><div class="num">03 / HOW TO CALL</div><div><h2>curl、JavaScript 與 Python 呼叫方式</h2><p>以下範例可直接複製。輪詢時不要只看 HTTP 200；必須執行 freshness gate。</p></div></div><div class="tabs">
+<article class="code-card"><div class="code-title"><h3>curl / Shell</h3><button class="copy" data-copy="curl-code">複製</button></div><pre id="curl-code"># 健康檢查
+curl -sS http://192.168.1.109:8091/healthz | jq
+
+# 最新辨識 JSON
+curl -sS http://192.168.1.109:8091/api/laser/latest | jq
+
+# 依 latest 的 jpeg_url 取當前影格
+BASE=http://192.168.1.109:8091
+PATH=$(curl -sS "$BASE/api/laser/latest" | jq -r .jpeg_url)
+curl -f "$BASE$PATH" -o current.jpg
+
+# 驗證 RTSP 格式
+ffprobe -v error -rtsp_transport tcp \
+  -show_streams rtsp://192.168.1.109:8554/laser</pre></article>
+<article class="code-card"><div class="code-title"><h3>JavaScript / Browser</h3><button class="copy" data-copy="js-code">複製</button></div><pre id="js-code">const API = 'http://192.168.1.109:8091/api/laser/latest';
+
+async function readLatest() {
+  const response = await fetch(API, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+
+  const fresh = Number.isInteger(data.seq) &&
+    data.valid === true && data.stale === false &&
+    Number.isFinite(data.age_ms) && data.age_ms <= 1000;
+
+  if (!fresh) return { state: '追蹤中', findings: [] };
+  return { state: data.status_text, findings: data.findings };
+}
+
+setInterval(() => readLatest().then(console.log), 200);</pre></article>
+<article class="code-card"><div class="code-title"><h3>Python 3 標準函式庫</h3><button class="copy" data-copy="py-code">複製</button></div><pre id="py-code">import json
+from urllib.request import urlopen
+
+URL = 'http://192.168.1.109:8091/api/laser/latest'
+
+with urlopen(URL, timeout=2) as response:
+    data = json.load(response)
+
+fresh = (
+    isinstance(data.get('seq'), int)
+    and data.get('valid') is True
+    and data.get('stale') is False
+    and isinstance(data.get('age_ms'), (int, float))
+    and data['age_ms'] <= 1000
+)
+
+if fresh:
+    print(data['status_text'], data['findings'])
+else:
+    print('追蹤中：不可沿用舊指令')</pre></article>
+</div></section>
+
+<section id="contract"><div class="head"><div class="num">04 / CONTRACT V2</div><div><h2>Latest JSON 頂層欄位</h2><p><code>null</code> 代表沒有可被證據支持的量測，不可自行當成 0。毫米與實體 calibration 尚未建立，因此相關欄位目前固定為 null。</p></div></div><div class="table-wrap"><table><thead><tr><th>欄位</th><th>型別</th><th>用途／判讀</th></tr></thead><tbody>
+<tr><td>version</td><td>integer</td><td>目前 contract 版本為 2。</td></tr><tr><td>seq</td><td>integer</td><td>單調增加的結果序號；只接受比前次更新的序號。</td></tr><tr><td>source</td><td>string</td><td>來源名稱，目前為 <code>cam</code>。</td></tr><tr><td>capture_time_utc</td><td>ISO 8601 | null</td><td>該結果的擷取時間。</td></tr><tr><td>age_ms</td><td>integer | null</td><td>結果年齡；目前門檻 1000 ms。</td></tr><tr><td>valid</td><td>boolean</td><td>代表目前存在完整量測；不等於已對準。</td></tr><tr><td>stale</td><td>boolean</td><td>true 時資料過期，必須清除舊指令。</td></tr><tr><td>status</td><td>string</td><td><code>aligned</code>、<code>adjusting</code>、<code>please_adjust</code>、<code>undetermined</code>。</td></tr><tr><td>status_text</td><td>string</td><td>繁中狀態：已對準、調整中、請調整、追蹤中。</td></tr><tr><td>findings</td><td>array</td><td>操作項目；元素包含 part、direction、magnitude、unit、text。</td></tr><tr><td>confidence</td><td>number | null</td><td>辨識信心；不可單獨用它判定 fresh 或 aligned。</td></tr>
+<tr><td colspan="3" class="group">像素與角度量測</td></tr><tr><td>spot_pixel</td><td>{x,y} | null</td><td>亮斑中心，相機畫面像素。</td></tr><tr><td>intersection_pixel</td><td>{x,y} | null</td><td>四臂共同交點。</td></tr><tr><td>offset_px</td><td>{x,y} | null</td><td>原始 spot − intersection。</td></tr><tr><td>filtered_offset_px</td><td>{x,y} | null</td><td>EMA 平滑值，不能冒充原始量測。</td></tr><tr><td>raw_offset_px</td><td>{x,y} | null</td><td>診斷階段保留的原始偏移。</td></tr><tr><td>offset_reference_px</td><td>{x,y} | null</td><td>目前固定相機視角參考偏差。</td></tr><tr><td>corrected_offset_px</td><td>{x,y} | null</td><td>findings 實際描述的修正後偏移。</td></tr><tr><td>cross_a_angle_error_deg</td><td>number | null</td><td>校正十字 A 相對參考角度誤差。</td></tr><tr><td>cross_b_angle_error_deg</td><td>number | null</td><td>校正十字 B 相對參考角度誤差。</td></tr><tr><td>arms</td><td>object</td><td>每條臂線的原始擬合資訊。</td></tr><tr><td>exposure</td><td>object</td><td>曝光 verdict、usable、背景、動態範圍及門檻。</td></tr><tr><td>diagnostics</td><td>object</td><td>reason、fps、arms_found、stable_streak、tolerances 等工程資訊。</td></tr>
+<tr><td colspan="3" class="group">尚未建立的物理標定與影像連結</td></tr><tr><td>target_mm</td><td class="null">null</td><td>尚無物理毫米標定。</td></tr><tr><td>offset_mm</td><td class="null">null</td><td>尚無 pixel → mm 轉換。</td></tr><tr><td>calibration_id</td><td class="null">null</td><td>尚無正式 calibration artifact。</td></tr><tr><td>jpeg_url</td><td>string</td><td>與當前 seq 綁定的 JPEG 相對 URL。</td></tr>
+</tbody></table></div></section>
+
+<section id="rules"><div class="head"><div class="num">05 / INTEGRATION RULES</div><div><h2>串接時必須遵守的判讀規則</h2><p>目標是避免畫面中斷後仍顯示舊的「向左／向右」指令，或把證據不足誤判為已對準。</p></div></div><div class="flow-rules">
+<article class="rule good"><h3>1. 只接受新的 seq</h3><p>新指令必須來自比上次已接受序號更大的 <code>seq</code>。舊序號不能覆蓋新畫面。</p></article><article class="rule warn"><h3>2. 重複 seq 仍要檢查 stale</h3><p>同一 seq 會隨時間變舊；每次輪詢都必須重新檢查 <code>stale</code> 與 <code>age_ms</code>。</p></article><article class="rule danger"><h3>3. invalid／stale／逾時立即清除</h3><p><code>valid=false</code>、<code>stale=true</code>、<code>age_ms&gt;1000</code> 或網路失敗時，不得保留上次方向。</p></article><article class="rule good"><h3>4. aligned 需要完整 gate</h3><p>只有 fresh、valid 且 <code>status=aligned</code> 才顯示「已對準」；confidence 不能取代這些條件。</p></article><article class="rule warn"><h3>5. 像素不等於毫米</h3><p><code>corrected_offset_px</code> 仍是 camera-space pixels。未完成 homography／實體標定前，不可宣稱 mm。</p></article><article class="rule danger"><h3>6. JPEG 必須跟 seq 配對</h3><p>使用 latest 回傳的 <code>jpeg_url</code>；遇到 409 表示已過期，應重新取得 latest，不可自行換序號。</p></article>
+</div><div class="callout"><strong>目前技術邊界：</strong><p>辨識器是 Raspberry Pi 5 CPU/OpenCV 幾何視覺管線。Hailo-8／AI HAT+ 已安裝但本次沒有載入 HEF 或參與這條辨識路徑。</p></div></section>
+</main>
+<footer><div class="wrap footer-row"><span>Raspberry Pi 5 即時影像與辨識 API · 架構及串接指南</span><span>生成：2026-12-03 07:30 UTC · Evidence source: live code + API contract v2</span></div></footer>
+<script>
+(()=>{'use strict';document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener('click',async()=>{const target=document.getElementById(button.dataset.copy);try{await navigator.clipboard.writeText(target.textContent);const before=button.textContent;button.textContent='已複製';setTimeout(()=>button.textContent=before,1200)}catch(_){button.textContent='請手動選取'}}))})();
+</script>
+</body>
+</html>

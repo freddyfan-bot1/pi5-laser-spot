@@ -1,0 +1,65 @@
+[Unit]
+Description=Pi 5 power/load guard: shed optional load on undervoltage (never power-cycles the host)
+Documentation=file:///opt/pi5-laser-spot/README.md
+# Ordering only, deliberately. The guard observes these units and may restart
+# them, so a Requires/Wants/BindsTo here would couple their failure to the
+# guard and could form an ordering cycle with the units it manages.
+# multi-user.target is deliberately absent: WantedBy already ties the guard to
+# it, the four service edges imply late boot anyway, and the extra edge would
+# only delay a power guard.
+After=mediamtx.service pi-camera-rtsp.service laser-simulator-web.service laser-simulator-kiosk.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Root, and only for this reason: it calls systemctl on a fixed six-unit
+# allowlist over /run/systemd/private. It holds no capabilities at all.
+User=root
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/pi5-laser-spot/guard/pi5_power_load_guard.py --interval 5
+Restart=on-failure
+RestartSec=5
+
+# Bounded state, wiped every boot. journald is the persistent evidence store.
+RuntimeDirectory=pi5-power-load-guard
+RuntimeDirectoryMode=0750
+# Survive Restart=on-failure so the attempt budget, the give-up flags and the
+# shed latch are not reset by a crash loop. /run is a tmpfs and systemd still
+# removes the directory on an explicit stop, so state stays runtime-only.
+RuntimeDirectoryPreserve=restart
+ReadWritePaths=/run/pi5-power-load-guard
+
+# Hardening. The guard reads one mailbox device and talks to systemd over a
+# unix socket; it needs nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+# PrivateDevices=yes would remove /dev/vcio and break vcgencmd, so the device
+# list is closed and names the single device instead.
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/vcio rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=64M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

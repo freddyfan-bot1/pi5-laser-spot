@@ -1,0 +1,45 @@
+[Unit]
+Description=Laser spot detector: subscribe /cam, annotate, publish /laser, serve read-only API :8091
+Documentation=file:///opt/pi5-laser-spot/README.md
+After=network.target mediamtx.service
+Wants=mediamtx.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=freddyfan
+Group=freddyfan
+WorkingDirectory=/opt/pi5-laser-spot
+Environment=LASER_SPOT_CONFIG=/opt/pi5-laser-spot/config/detector.json
+Environment=PYTHONUNBUFFERED=1
+Environment=OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp|max_delay;500000
+ExecStart=/usr/bin/python3 /opt/pi5-laser-spot/detector/laser_main.py
+Restart=always
+RestartSec=3
+
+# Hardening. The detector is a pure RTSP subscriber: it reads one loopback
+# stream and publishes another, so PrivateDevices=yes removes every camera and
+# GPU device from its namespace. That is a hard guarantee that this service can
+# never grab the CSI sensor away from the existing publisher.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

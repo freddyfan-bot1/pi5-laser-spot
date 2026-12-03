@@ -1,0 +1,62 @@
+[Unit]
+Description=Chromium Wayland kiosk showing the laser spot stage on HDMI-A-1
+Documentation=file:///opt/pi5-laser-spot/README.md
+After=laser-simulator-web.service
+Requires=laser-simulator-web.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=freddyfan
+Group=freddyfan
+WorkingDirectory=/opt/pi5-laser-spot
+
+# Wayland session of uid 1000 on the existing compositor. Display timing,
+# output selection and compositor configuration are owned elsewhere and are
+# not touched here.
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_SESSION_TYPE=wayland
+# Keep Chromium's profile inside the project tree so /home stays protected.
+Environment=HOME=/opt/pi5-laser-spot/chromium-home
+Environment=XDG_CONFIG_HOME=/opt/pi5-laser-spot/chromium-home/config
+Environment=XDG_CACHE_HOME=/opt/pi5-laser-spot/chromium-home/cache
+Environment=XDG_DATA_HOME=/opt/pi5-laser-spot/chromium-home/data
+
+ExecStartPre=/usr/bin/python3 /opt/pi5-laser-spot/bin/wait_for_port.py --host 127.0.0.1 --port 8090 --timeout 90
+ExecStart=/usr/bin/chromium --kiosk --ozone-platform=wayland --user-data-dir=/opt/pi5-laser-spot/chromium-home/profile --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TranslateUI --disable-component-update --check-for-update-interval=31536000 --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required --password-store=basic --use-mock-keychain --window-size=800,480 --window-position=0,0 http://127.0.0.1:8090/index.html
+
+Restart=always
+RestartSec=5
+
+# Hardening. Chromium needs its own user/pid namespaces for the renderer
+# sandbox and the GPU device, so namespaces are allow-listed rather than
+# denied, PrivateDevices stays off, and no seccomp set is imposed (a syscall
+# filter breaks the Chromium zygote). Everything else is locked down and the
+# only writable paths are the project profile dir and the Wayland runtime dir.
+#
+# ProtectHome is read-only, NOT yes: ProtectHome=yes also hides /run/user, so
+# the Wayland socket becomes unreachable ("Failed to connect to Wayland
+# display: Permission denied"). PrivateTmp gives Chromium the writable /tmp it
+# needs for its process-singleton socket directory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/pi5-laser-spot/chromium-home /run/user/1000
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=user pid net ipc uts mnt
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

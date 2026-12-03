@@ -1,0 +1,42 @@
+[Unit]
+Description=Laser spot simulator static stage server (loopback 8090)
+Documentation=file:///opt/pi5-laser-spot/README.md
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=freddyfan
+Group=freddyfan
+WorkingDirectory=/opt/pi5-laser-spot
+ExecStart=/usr/bin/python3 /opt/pi5-laser-spot/bin/static_server.py --host 127.0.0.1 --port 8090 --root /opt/pi5-laser-spot/web
+Restart=always
+RestartSec=3
+
+# Hardening: the stage server only needs to read one directory and listen on
+# loopback. It writes nothing and touches no device.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+IPAddressAllow=localhost
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+# Exact remote deployment allowlist. Nothing outside this list is created,
+# modified or deleted by deploy/deploy.sh.
+/opt/pi5-laser-spot/
+/etc/systemd/system/laser-simulator-web.service
+/etc/systemd/system/laser-simulator-kiosk.service
+/etc/systemd/system/laser-spot-detector.service
+/etc/mediamtx.yml

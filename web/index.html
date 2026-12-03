@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>IR Catcher Alignment Stage</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+  body{cursor:none}
+  #stage{display:block;width:100vw;height:100vh;background:#000}
+  #hud{position:fixed;left:6px;bottom:4px;margin:0;color:#3a3a42;
+       font:10px/1.25 ui-monospace,"DejaVu Sans Mono",monospace;
+       white-space:pre;pointer-events:none;user-select:none;z-index:2}
+  #hud.off{display:none}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<pre id="hud">init</pre>
+<script type="module">
+import {
+  CYCLE_MS,
+  DEFAULT_CONFIG,
+  CROSS_A_NOMINAL_DEG,
+  CROSS_B_NOMINAL_DEG,
+  alignmentAt,
+  planCycle,
+} from './motion.js';
+
+// ---- kiosk options via query string (no on-screen controls in kiosk mode) ----
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
+
+// Physical kiosk panel. Drawing happens in this fixed logical space so the
+// synthetic IR-catcher image is identical on the panel and in screenshots.
+const STAGE_W = 800;
+const STAGE_H = 480;
+
+const CONFIG = { ...DEFAULT_CONFIG, seed: num('seed', DEFAULT_CONFIG.seed) };
+
+// Bright region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
+// the lit disc the dark crosses are visible inside.
+const BLOB_RADIUS_PX = num('blobR', 168);
+const EFFECTIVE_RADIUS_PX = num('effR', 150);
+const BLOB_CORE = '#f4efe4';
+const CROSS_A_COLOR = '#06080a';
+const CROSS_B_COLOR = '#14181d';
+const CROSS_WIDTH_PX = num('crossW', 11);
+const SHOW_HUD = q.get('hud') === '1';
+const KIOSK_RENDER_FPS = 10;
+const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d', { alpha: false });
+const hud = document.getElementById('hud');
+if (!SHOW_HUD) hud.classList.add('off');
+
+let dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(STAGE_W * dpr);
+  canvas.height = Math.round(STAGE_H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Simulation epoch. Kept in page-local time; the detector never trusts this clock.
+const t0 = performance.now();
+let frames = 0;
+let fpsEma = 0;
+let lastRaf = t0;
+let lastDraw = t0 - RENDER_INTERVAL_MS;
+
+/** Bright IR-catcher return: smooth luminance falloff centred on the blob. */
+function drawCatcherBlob(cx, cy) {
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
+  g.addColorStop(0, BLOB_CORE);
+  g.addColorStop(0.42, 'rgba(216,206,186,0.82)');
+  g.addColorStop(0.72, 'rgba(120,112,98,0.38)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, BLOB_RADIUS_PX, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** One dark cross arm: a bar through (cx,cy) rotated to angleDeg. */
+function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+  ctx.fillStyle = color;
+  ctx.fillRect(-lengthPx / 2, -widthPx / 2, lengthPx, widthPx);
+  ctx.restore();
+}
+
+/**
+ * The two concentric orthogonal crosses, clipped to the lit effective circle
+ * so the dark reticle is only visible where the catcher is illuminated.
+ * Cross A sits at 0/90 deg + crossA, cross B at 45/135 deg + crossB; overlaid
+ * they form the 米 pattern with one unambiguous central intersection.
+ */
+function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
+  const span = EFFECTIVE_RADIUS_PX * 2 + Math.hypot(cx - blobX, cy - blobY) * 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(blobX, blobY, EFFECTIVE_RADIUS_PX, 0, Math.PI * 2);
+  ctx.clip();
+  for (const deg of armsBDeg) {
+    drawCrossArm(cx, cy, deg, span, CROSS_WIDTH_PX, CROSS_B_COLOR);
+  }
+  for (const deg of armsADeg) {
+    drawCrossArm(cx, cy, deg, span, CROSS_WIDTH_PX, CROSS_A_COLOR);
+  }
+  ctx.restore();
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastDraw < RENDER_INTERVAL_MS) return;
+  lastDraw = now;
+
+  const t = now - t0;
+  const a = alignmentAt(t, CONFIG);
+
+  const dt = now - lastRaf;
+  lastRaf = now;
+  if (dt > 0) {
+    const inst = 1000 / dt;
+    fpsEma = fpsEma ? fpsEma * 0.9 + inst * 0.1 : inst;
+  }
+
+  // mirrorA -> dx -> horizontal blob offset, mirrorB -> dy -> vertical offset.
+  const blobX = a.x * STAGE_W;
+  const blobY = a.y * STAGE_H;
+  const armsADeg = CROSS_A_NOMINAL_DEG.map((deg) => deg + a.crossADeg);
+  const armsBDeg = CROSS_B_NOMINAL_DEG.map((deg) => deg + a.crossBDeg);
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+  drawCatcherBlob(blobX, blobY);
+  drawCrossPair(STAGE_W / 2, STAGE_H / 2, blobX, blobY, armsADeg, armsBDeg);
+
+  frames++;
+  if (SHOW_HUD && frames % 10 === 0) {
+    hud.textContent =
+      `cyc ${a.cycleIndex} ${String(Math.round(a.cycleTimeMs)).padStart(5, ' ')}/${CYCLE_MS}ms ` +
+      `${a.phase} dx ${a.dx.toFixed(4)} dy ${a.dy.toFixed(4)} ` +
+      `cA ${a.crossADeg.toFixed(2)}deg cB ${a.crossBDeg.toFixed(2)}deg ` +
+      `${STAGE_W}x${STAGE_H}@${dpr} ${fpsEma.toFixed(1)}fps seed:${CONFIG.seed}`;
+  }
+}
+requestAnimationFrame(frame);
+
+// Expose read-only state for headless probing of the deployed page.
+Object.defineProperty(window, 'opticalStage', {
+  value: Object.freeze({
+    cycleMs: CYCLE_MS,
+    stage: Object.freeze({ w: STAGE_W, h: STAGE_H }),
+    config: Object.freeze({ ...CONFIG }),
+    sample: (tMs) =>
+      alignmentAt(typeof tMs === 'number' ? tMs : performance.now() - t0, CONFIG),
+    plan: (cycleIndex) => planCycle(cycleIndex, CONFIG),
+  }),
+  writable: false,
+});
+</script>
+</body>
+</html>
