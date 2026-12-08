@@ -355,6 +355,19 @@ there is no ground truth in a recorded clip.
 
 ## Deploy / rollback
 
+For a company-internal AI agent deploying this PoC to another network, VLAN,
+site, user account or Raspberry Pi, use the evidence-first handoff contract:
+
+- [`docs/AI_AGENT_DEPLOYMENT_GUIDE.md`](docs/AI_AGENT_DEPLOYMENT_GUIDE.md)
+
+The guide requires target discovery, minimal environment adaptation, staged
+`/cam` → simulator → calibration → `/laser` rollout, real frame decoding,
+power/load evidence and a deployment receipt. The original-lab
+`deploy/push_deploy.sh` and `deploy/pi.env` are not portable company entry
+points.
+
+On the target Pi, after the guide's preflight and staging steps:
+
 ```
 sudo bash <stage>/deploy/deploy.sh                       # backs up, validates, installs
 sudo bash /opt/pi5-laser-spot/deploy/rollback.sh <backup-dir>
