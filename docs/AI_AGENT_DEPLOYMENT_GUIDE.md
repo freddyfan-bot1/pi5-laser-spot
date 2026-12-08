@@ -4,6 +4,16 @@
 
 This document is a deployment contract for an internal company AI agent taking over this Raspberry Pi 5 optical-alignment simulator and monitor-validation PoC in a different company network, subnet, VLAN, or site.
 
+If the target is the current NVIDIA mini PC plus USB Webcam test rig, use the
+platform-specific handoff first:
+
+- [`COMPANY_AGENT_HANDOFF_NVIDIA_USB_WEBCAM.md`](COMPANY_AGENT_HANDOFF_NVIDIA_USB_WEBCAM.md)
+
+The Raspberry Pi commands and health signals in this generic guide are not a
+drop-in contract for that target. In particular, USB V4L2 capture replaces CSI,
+`nvidia-smi`/`sensors` or `tegrastats` replace Pi `vcgencmd` evidence, and the
+existing Pi deployment scripts must be adapted rather than executed unchanged.
+
 The agent must not treat the existing Raspberry Pi as a universal image. It must inspect the target, adapt only environment-specific values, deploy in bounded phases, preserve rollback evidence, and verify the executable video pipeline.
 
 The repository is a **simulated-screen PoC**:

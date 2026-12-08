@@ -360,6 +360,12 @@ site, user account or Raspberry Pi, use the evidence-first handoff contract:
 
 - [`docs/AI_AGENT_DEPLOYMENT_GUIDE.md`](docs/AI_AGENT_DEPLOYMENT_GUIDE.md)
 
+For the current company test target — an NVIDIA mini PC with a USB Webcam and
+an external display — use the platform-specific handoff instead of running the
+Pi deployment scripts unchanged:
+
+- [`docs/COMPANY_AGENT_HANDOFF_NVIDIA_USB_WEBCAM.md`](docs/COMPANY_AGENT_HANDOFF_NVIDIA_USB_WEBCAM.md)
+
 The guide requires target discovery, minimal environment adaptation, staged
 `/cam` → simulator → calibration → `/laser` rollout, real frame decoding,
 power/load evidence and a deployment receipt. The original-lab
