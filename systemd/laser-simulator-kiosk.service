@@ -25,7 +25,11 @@ Environment=XDG_CACHE_HOME=/opt/pi5-laser-spot/chromium-home/cache
 Environment=XDG_DATA_HOME=/opt/pi5-laser-spot/chromium-home/data
 
 ExecStartPre=/usr/bin/python3 /opt/pi5-laser-spot/bin/wait_for_port.py --host 127.0.0.1 --port 8090 --timeout 90
-ExecStart=/usr/bin/chromium --kiosk --ozone-platform=wayland --user-data-dir=/opt/pi5-laser-spot/chromium-home/profile --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TranslateUI --disable-component-update --check-for-update-interval=31536000 --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required --password-store=basic --use-mock-keychain --window-size=800,480 --window-position=0,0 http://127.0.0.1:8090/index.html
+# Call the packaged Chromium binary directly. Debian's /usr/bin/chromium
+# wrapper in Chromium 149 injects --js-flags=--no-decommit-pooled-pages,
+# which this same Chromium build rejects in renderer processes and can leave a
+# long-running kiosk white-screened while the parent process remains active.
+ExecStart=/usr/lib/chromium/chromium --kiosk --ozone-platform=wayland --user-data-dir=/opt/pi5-laser-spot/chromium-home/profile --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TranslateUI --disable-component-update --check-for-update-interval=31536000 --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required --password-store=basic --use-mock-keychain --window-size=800,480 --window-position=0,0 http://127.0.0.1:8090/index.html
 
 Restart=always
 RestartSec=5

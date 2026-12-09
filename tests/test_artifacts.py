@@ -322,6 +322,19 @@ class TestUnits(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8090/", svc["ExecStart"])
         self.assertIn("wait_for_port.py", svc["ExecStartPre"])
 
+    def test_kiosk_bypasses_the_debian_chromium_wrapper(self):
+        """The Debian wrapper may inject V8 flags rejected by its own binary.
+
+        Chromium 149 on the deployment Pi injected
+        ``--js-flags=--no-decommit-pooled-pages`` from ``/usr/bin/chromium``;
+        renderers rejected it and the long-running kiosk eventually white-screened.
+        The dedicated kiosk must call the packaged real binary directly so only
+        the explicitly reviewed unit flags enter this isolated service.
+        """
+        exec_start = unit(UNITS["kiosk"])["Service"]["ExecStart"]
+        self.assertTrue(exec_start.startswith("/usr/lib/chromium/chromium "), exec_start)
+        self.assertNotIn("/usr/bin/chromium", exec_start)
+
     def test_detector_service_subscribes_to_cam_and_cannot_open_a_camera_device(self):
         parser = unit(UNITS["detector"])
         svc, uni = parser["Service"], parser["Unit"]
