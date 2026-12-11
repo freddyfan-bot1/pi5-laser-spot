@@ -43,7 +43,7 @@ const CONFIG = { ...DEFAULT_CONFIG, seed: num('seed', DEFAULT_CONFIG.seed) };
 // the lit disc the dark crosses are visible inside.
 const BLOB_RADIUS_PX = num('blobR', 168);
 const EFFECTIVE_RADIUS_PX = num('effR', 150);
-const BLOB_CORE = '#f4efe4';
+const BLOB_CORE = '#cfff64';
 const CROSS_A_COLOR = '#06080a';
 const CROSS_B_COLOR = '#14181d';
 const CROSS_WIDTH_PX = num('crossW', 11);
@@ -78,8 +78,9 @@ let lastDraw = t0 - RENDER_INTERVAL_MS;
 function drawCatcherBlob(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
   g.addColorStop(0, BLOB_CORE);
-  g.addColorStop(0.42, 'rgba(216,206,186,0.82)');
-  g.addColorStop(0.72, 'rgba(120,112,98,0.38)');
+  g.addColorStop(0.30, 'rgba(128,255,48,0.96)');
+  g.addColorStop(0.62, 'rgba(35,255,20,0.72)');
+  g.addColorStop(0.84, 'rgba(0,184,24,0.32)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.beginPath();

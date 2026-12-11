@@ -73,12 +73,25 @@ test('blob centre follows the mirror factors, crosses stay centred on the stage'
     'the dark crosses must be painted on top of the bright blob');
 });
 
-test('old green-spot / green quadrant-target rendering is gone', () => {
-  for (const stale of [
-    '#00ff40', 'rgba(0,255,64', 'drawCenterTarget', 'TARGET_GREEN_INNER',
-    'TARGET_GREEN_OUTER', 'drawSpot', 'positionAt', '#ff2bd6', 'CENTER HIT', '#fff200',
+test('catcher blob uses a fluorescent green core and soft green halo', () => {
+  assert.match(html, /const BLOB_CORE = '#cfff64';/i,
+    'the centre must use the yellow-green core seen in the reference light');
+  for (const stop of [
+    "g.addColorStop(0.30, 'rgba(128,255,48,0.96)')",
+    "g.addColorStop(0.62, 'rgba(35,255,20,0.72)')",
+    "g.addColorStop(0.84, 'rgba(0,184,24,0.32)')",
+    "g.addColorStop(1, 'rgba(0,0,0,0)')",
   ]) {
-    assert.ok(!html.includes(stale), `stale green-spot artifact still present: ${stale}`);
+    assert.ok(html.includes(stop), `missing fluorescent green halo stop: ${stop}`);
+  }
+});
+
+test('retired quadrant target and centre-hit overlays stay absent', () => {
+  for (const stale of [
+    'drawCenterTarget', 'TARGET_GREEN_INNER', 'TARGET_GREEN_OUTER',
+    'drawSpot', 'positionAt', '#ff2bd6', 'CENTER HIT', '#fff200',
+  ]) {
+    assert.ok(!html.includes(stale), `retired target artifact still present: ${stale}`);
   }
 });
 
