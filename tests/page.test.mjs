@@ -46,9 +46,20 @@ test('page has no external network dependency', () => {
 
 test('page renders a bright IR-catcher blob with an effective circle', () => {
   assert.match(html, /function drawCatcherBlob\(/);
-  assert.match(html, /const BLOB_RADIUS_PX = num\('blobR', \d+\);/);
+  assert.match(html, /const BLOB_RADIUS_PX = num\('blobR',/);
   assert.match(html, /createRadialGradient/, 'the blob must be a luminance falloff, not a flat disc');
   assert.match(html, /const EFFECTIVE_RADIUS_PX/, 'the lit effective circle must be an explicit radius');
+});
+
+test('default green glow is physically calibrated to an 8 mm outer diameter', () => {
+  assert.match(html, /const PANEL_DIAGONAL_MM = 127;/,
+    'the installed 5-inch panel diagonal must be explicit');
+  assert.match(html, /const TARGET_GLOW_DIAMETER_MM = 8;/,
+    'the requested 0.8 cm diameter must be explicit');
+  assert.match(html, /Math\.hypot\(STAGE_W, STAGE_H\) \/ PANEL_DIAGONAL_MM/,
+    'pixel pitch must derive from the fixed 800x480 stage and 5-inch panel');
+  assert.match(html, /TARGET_GLOW_DIAMETER_MM \* PX_PER_MM \/ 2/,
+    'blob radius must be half of the calibrated physical diameter');
 });
 
 test('page overlays two dark orthogonal crosses forming the mi-pattern', () => {

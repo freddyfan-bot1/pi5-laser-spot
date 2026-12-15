@@ -39,14 +39,21 @@ const STAGE_H = 480;
 
 const CONFIG = { ...DEFAULT_CONFIG, seed: num('seed', DEFAULT_CONFIG.seed) };
 
+// Physical size calibration for the installed 5-inch 800x480 panel. The outer
+// green halo is 8 mm (0.8 cm) across by default: about 58.8 logical pixels.
+const PANEL_DIAGONAL_MM = 127;
+const TARGET_GLOW_DIAMETER_MM = 8;
+const PX_PER_MM = Math.hypot(STAGE_W, STAGE_H) / PANEL_DIAGONAL_MM;
+
 // Bright region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
-// the lit disc the dark crosses are visible inside.
-const BLOB_RADIUS_PX = num('blobR', 168);
-const EFFECTIVE_RADIUS_PX = num('effR', 150);
+// the lit disc the dark crosses are visible inside. The query parameters remain
+// available for bounded diagnostics without changing the production default.
+const BLOB_RADIUS_PX = num('blobR', TARGET_GLOW_DIAMETER_MM * PX_PER_MM / 2);
+const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.90);
 const BLOB_CORE = '#cfff64';
 const CROSS_A_COLOR = '#06080a';
 const CROSS_B_COLOR = '#14181d';
-const CROSS_WIDTH_PX = num('crossW', 11);
+const CROSS_WIDTH_PX = num('crossW', 2);
 const SHOW_HUD = q.get('hud') === '1';
 const KIOSK_RENDER_FPS = 10;
 const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
