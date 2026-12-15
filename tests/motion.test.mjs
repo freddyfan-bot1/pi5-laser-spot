@@ -43,6 +43,11 @@ test('stage center and nominal cross angles form the aligned reference', () => {
   assert.deepEqual([...CROSS_B_NOMINAL_DEG], [45, 135]);
 });
 
+test('default mirror drift stays within the reduced movement range', () => {
+  assert.equal(DEFAULT_CONFIG.offsetMinNorm, 0.02);
+  assert.equal(DEFAULT_CONFIG.offsetMaxNorm, 0.06);
+});
+
 test('the four observable factors are named and mapped to their outputs', () => {
   assert.deepEqual([...FACTORS], ['mirrorA', 'mirrorB', 'crossA', 'crossB']);
   const a = alignmentAt(DEFAULT_CONFIG.cycleMs / 2, DEFAULT_CONFIG);
@@ -136,8 +141,8 @@ function peak(samples, key) {
   return samples.reduce((m, s) => Math.max(m, Math.abs(s[key])), 0);
 }
 
-test('safe limits are declared: offsets <= 0.12 normalized, angles <= 12 deg', () => {
-  assert.ok(DEFAULT_CONFIG.offsetMaxNorm <= 0.12, 'offset limit must not exceed 0.12');
+test('reduced safe limits are declared: offsets <= 0.06 normalized, angles <= 12 deg', () => {
+  assert.ok(DEFAULT_CONFIG.offsetMaxNorm <= 0.06, 'offset limit must not exceed 0.06');
   assert.ok(DEFAULT_CONFIG.angleMaxDeg <= 12, 'angle limit must not exceed 12 deg');
   assert.ok(DEFAULT_CONFIG.offsetMinNorm > 0 && DEFAULT_CONFIG.offsetMinNorm < DEFAULT_CONFIG.offsetMaxNorm);
   assert.ok(DEFAULT_CONFIG.angleMinDeg > 0 && DEFAULT_CONFIG.angleMinDeg < DEFAULT_CONFIG.angleMaxDeg);
@@ -146,8 +151,11 @@ test('safe limits are declared: offsets <= 0.12 normalized, angles <= 12 deg', (
 test('all four factors vary non-trivially inside every cycle', () => {
   for (let c = 0; c < 40; c++) {
     const s = sampleCycle(c);
-    assert.ok(peak(s, 'dx') >= 0.02, `cycle ${c} mirrorA peak ${peak(s, 'dx')} too small`);
-    assert.ok(peak(s, 'dy') >= 0.02, `cycle ${c} mirrorB peak ${peak(s, 'dy')} too small`);
+    const minimumVisibleOffset = DEFAULT_CONFIG.offsetMinNorm / 2;
+    assert.ok(peak(s, 'dx') >= minimumVisibleOffset,
+      `cycle ${c} mirrorA peak ${peak(s, 'dx')} too small`);
+    assert.ok(peak(s, 'dy') >= minimumVisibleOffset,
+      `cycle ${c} mirrorB peak ${peak(s, 'dy')} too small`);
     assert.ok(peak(s, 'crossADeg') >= 2, `cycle ${c} crossA peak ${peak(s, 'crossADeg')} too small`);
     assert.ok(peak(s, 'crossBDeg') >= 2, `cycle ${c} crossB peak ${peak(s, 'crossBDeg')} too small`);
     assert.ok(s.some((a) => a.phase === 'drift'), `cycle ${c} never leaves the dwell`);

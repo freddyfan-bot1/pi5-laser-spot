@@ -29,8 +29,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   // cycle; the tail of cycle n joins the head of cycle n+1 with no gap.
   alignedDwellMs: 900,
   // Safe excursion limits. Offsets are normalized stage units, angles degrees.
-  offsetMinNorm: 0.04,
-  offsetMaxNorm: 0.12,
+  offsetMinNorm: 0.02,
+  offsetMaxNorm: 0.06,
   angleMinDeg: 4,
   angleMaxDeg: 12,
   seed: 20261201,

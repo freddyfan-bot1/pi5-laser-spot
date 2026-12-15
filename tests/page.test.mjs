@@ -97,6 +97,11 @@ test('catcher blob uses a fluorescent green core and soft green halo', () => {
   }
 });
 
+test('small 8 mm glow keeps a balanced reticle width', () => {
+  assert.match(html, /const CROSS_WIDTH_PX = num\('crossW', 5\);/,
+    'the small halo needs visible arms without letting the reticle dominate the green disc');
+});
+
 test('retired quadrant target and centre-hit overlays stay absent', () => {
   for (const stale of [
     'drawCenterTarget', 'TARGET_GREEN_INNER', 'TARGET_GREEN_OUTER',
