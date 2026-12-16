@@ -25,7 +25,7 @@
 <div class="truth"><strong>術語釐清：</strong>目前程式不是找「線段端點」。它定位的是①綠色光點加權中心、②四條參考線方向（generic profile）、③共同交點或固定交點。正式固定米字 profile 直接使用相機校準交點。</div>
 <div class="metric-grid">
 <div class="metric"><b>G−max(R,B)</b><span>排除中性灰／銀色接收面</span></div>
-<div class="metric"><b>Connected CC</b><span>最大連通區域＋面積閘門</span></div>
+<div class="metric"><b>Target-near CC</b><span>中心 60 px 內綠色分瓣聯集＋面積閘門</span></div>
 <div class="metric"><b>Δx / Δy</b><span>Mirror A 水平／B 垂直</span></div>
 </div>
 </div>
@@ -53,7 +53,7 @@
 <div class="pipeline">
 <div class="card step"><span class="num">01 / INPUT</span><h3>取像與曝光檢查</h3><p>從既有 RTSP <code>/cam</code> 取 frame，依 percentile 評估曝光、動態範圍與 ROI。</p><code>assess_exposure(frame)</code></div>
 <div class="card step"><span class="num">02 / SEGMENT</span><h3>綠色差分遮罩</h3><p>計算每個 pixel 的綠色優勢，讓灰、白、銀色接收面分數接近零。</p><code>score = G − max(R,B)</code></div>
-<div class="card step"><span class="num">03 / LOCALIZE</span><h3>光點中心定位</h3><p>形態學清理後取最大 connected component；面積通過才做超閾值權重 centroid。</p><code>Σ(w·x)/Σw, Σ(w·y)/Σw</code></div>
+<div class="card step"><span class="num">03 / LOCALIZE</span><h3>光點中心定位</h3><p>固定交點先轉成 ROI-local 座標，再聯集中心 60 px 內的綠色分瓣；面積通過才做超閾值權重 centroid。</p><code>Σ(w·x)/Σw, Σ(w·y)/Σw</code></div>
 <div class="card step"><span class="num">04 / REFERENCE</span><h3>取得參考中心</h3><p>正式 profile 用相機校準 fixed intersection；generic 才用 Hough＋TLS 擬合四臂交點。</p><code>target = fixed or LS-crossing</code></div>
 <div class="card step"><span class="num">05 / DIAGNOSE</span><h3>偏移與狀態判定</h3><p>扣除相機偏差 reference，超過 tolerance 才產生 A/B finding；連續穩定才 aligned。</p><code>corrected = raw − reference</code></div>
 </div></div></section>
@@ -79,8 +79,17 @@
   <span class="kw">if</span> components is empty:
     <span class="kw">return</span> UNDETERMINED(<span class="val">"no_spot"</span>)
 
-  blob = <span class="fn">LARGEST_COMPONENT</span>(components)
-  <span class="kw">if</span> blob.area outside [cfg.min_area, cfg.max_area]:
+  <span class="com"># Fixed centre is full-frame; component pixels are ROI-local.</span>
+  target_local = cfg.fixed_intersection_px - origin
+  near = components that reach within
+         cfg.fixed_spot_neighbourhood_radius_px of target_local
+  <span class="kw">if</span> near is empty:
+    <span class="kw">return</span> UNDETERMINED(<span class="val">"no_spot"</span>)
+
+  <span class="com"># Fixed separators split one return into up to eight petals.</span>
+  blob = <span class="fn">UNION</span>(near)
+  <span class="kw">if</span> blob.area outside
+     [cfg.min_spot_area_px, cfg.max_spot_area_px]:
     <span class="kw">return</span> UNDETERMINED(<span class="val">"spot_area_out_of_bounds"</span>)
 
   <span class="com"># 2) Sub-pixel-like centre using excess above threshold.</span>
@@ -117,13 +126,13 @@
 <div class="side-stack">
 <div class="card side"><h3>核心公式</h3><div class="formula">green = G − max(R,B)<br>spot = Σ(w·p) / Σw<br>raw = spot − target<br>corrected = raw − bias</div></div>
 <div class="card side"><h3>方向契約</h3><ul><li>光點在中心右側 → Mirror A 向左修正</li><li>光點在中心左側 → Mirror A 向右修正</li><li>影像 y 向下；光點偏下 → Mirror B 向上</li><li>固定米字 profile 不輸出 cross rotation</li></ul></div>
-<div class="card side"><h3>為何不用單純亮度？</h3><ul><li>銀圈與灰色接收面本身很亮</li><li>luminance 最大區塊會變成整個內圓</li><li>green-excess 只保留綠色相對 R/B 的優勢</li><li>面積閘門再排除雜訊與大面積誤判</li></ul></div>
+<div class="card side"><h3>為何不用單純亮度？</h3><ul><li>銀圈與灰色接收面本身很亮</li><li>luminance 最大區塊會變成整個內圓</li><li>green-excess 只保留綠色相對 R/B 的優勢</li><li>60 px 中心鄰域排除遠端綠色雜訊</li><li>面積閘門再排除噪點與大面積誤判</li></ul></div>
 </div>
 </div></div></section>
 <section><div class="wrap"><div class="section-head"><div><div class="kicker">TWO GEOMETRY PROFILES</div><h2 class="section-title">通用四線偵測 vs. 正式固定參考</h2></div><p>兩條 code path 共用光點定位，但參考中心的來源不同。主管簡報應避免把兩者混為一談。</p></div>
 <div class="compare">
 <div class="card profile generic"><h3>Generic profile｜四線可動模擬</h3><table><tr><td>光點</td><td>luminance 或 green-excess</td></tr><tr><td>線條</td><td>local black-hat → Hough coarse seeds</td></tr><tr><td>精修</td><td>Iterative total least squares</td></tr><tr><td>選線</td><td>共同交點 residual 最小</td></tr><tr><td>交點</td><td>四條 normal equation 最小平方解</td></tr><tr><td>輸出</td><td>Mirror A/B ＋ Cross A/B</td></tr></table></div>
-<div class="card profile formal"><h3>Formal profile｜固定米字實機</h3><table><tr><td>光點</td><td>green-excess only</td></tr><tr><td>線條</td><td>固定於螢幕，不需每幀重估</td></tr><tr><td>交點</td><td>目前 camera pose 校準值</td></tr><tr><td>相機移動</td><td>必須重新量 fixed intersection／bias</td></tr><tr><td>信心</td><td>有效曝光＋綠光面積證據，cap 0.95</td></tr><tr><td>輸出</td><td>只有 Mirror A（x）／B（y）</td></tr></table></div>
+<div class="card profile formal"><h3>Formal profile｜固定米字實機</h3><table><tr><td>光點</td><td>green-excess＋中心 60 px 分瓣聯集</td></tr><tr><td>座標</td><td>full-frame 交點轉成 ROI-local 篩選，再把 spot 加回 origin</td></tr><tr><td>線條</td><td>固定於螢幕，不需每幀重估</td></tr><tr><td>交點</td><td>目前 camera pose 校準值</td></tr><tr><td>相機移動</td><td>必須重新量 fixed intersection／bias</td></tr><tr><td>信心</td><td>有效曝光＋鄰域內綠光面積證據，cap 0.95</td></tr><tr><td>輸出</td><td>只有 Mirror A（x）／B（y）</td></tr></table></div>
 </div></div></section>
 <section><div class="wrap"><div class="section-head"><div><div class="kicker">FAIL-CLOSED SAFETY</div><h2 class="section-title">四道拒絕閘門</h2></div><p>演算法的安全性不在於「每幀都有答案」，而在於證據不足時明確拒絕回答。</p></div>
 <div class="gates">
