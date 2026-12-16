@@ -33,6 +33,7 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from laser_config import resolve_reference_mode
 from laser_diagnose import STATUS_TEXT_ZH, Diagnosis
 from laser_features import FrameFeatures
 
@@ -86,6 +87,14 @@ DIAGNOSTIC_KEYS: Tuple[str, ...] = (
     # was measured - and it belongs here rather than in the top-level contract,
     # which stays exactly as v2 defined it.
     "arm_reference_angles_deg",
+    # Where the Mirror A/B target (`intersection_pixel`, legacy name) comes
+    # from: generic_arms / fixed_intersection / silver_ring. Configuration, so
+    # always echoed.
+    "reference_mode",
+    # Per-frame reference detail for modes that measure one (silver_ring:
+    # source, lock state, ring fit and quality, or why there is none). null
+    # for the other modes and whenever the result is absent or stale.
+    "reference",
 )
 
 # Consecutive unmeasured frames after which the EMA is reseeded instead of dragged.
@@ -307,6 +316,11 @@ class LatestStore:
             "tolerances": tolerances,
             "arm_reference_angles_deg": [
                 float(value) for value in self._cfg["arm_reference_angles_deg"]],
+            "reference_mode": resolve_reference_mode(self._cfg),
+            # Only the current, non-stale frame's reference: a ring from a
+            # moment that has passed is never presented.
+            "reference": (copy.deepcopy(features.reference)
+                          if present and features is not None else None),
         }
 
         snap = {

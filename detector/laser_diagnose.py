@@ -83,6 +83,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
+from laser_config import resolve_reference_mode
 from laser_features import (
     CROSS_A_ARMS, CROSS_B_ARMS, NOMINAL_ARM_ANGLES, FrameFeatures, wrap_angle_error,
 )
@@ -314,6 +315,16 @@ def _confidence(features: FrameFeatures, cfg: Dict[str, Any]) -> float:
     arms of a cross on the deployed rig, and reading that as measurement error
     is what forced the confidence to zero on every frame.
     """
+    mode = resolve_reference_mode(cfg)
+    if mode == "silver_ring":
+        # The target is re-measured every frame, so its own fit is the
+        # evidence: the ring quality (edge coverage, ROI containment, fit RMS
+        # against its gate). No ring fit, no confidence.
+        ring = (features.reference or {}).get("ring")
+        if features.spot is None or not ring:
+            return 0.0
+        return float(max(0.0, min(_CONFIDENCE_CAP,
+                                  _CONFIDENCE_CAP * float(ring.get("quality") or 0.0))))
     if cfg.get("fixed_intersection_px") is not None:
         return float(_CONFIDENCE_CAP if features.spot is not None else 0.0)
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>雷射光點 × 參考線定位｜端側偵測演算法</title>
+<title>雷射光點 × 動態銀框中心｜端側偵測演算法</title>
 <style>
 :root{--bg:#05080d;--panel:#0b121b;--panel2:#101a25;--line:#223246;--text:#eef6ff;--muted:#98a9bc;--green:#7dff77;--cyan:#44d7ff;--amber:#ffc857;--red:#ff6b78;--violet:#b59cff;--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;--sans:"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 85% 8%,#102a2c 0,transparent 28%),linear-gradient(180deg,#04070b,#07101a 48%,#04070b);color:var(--text);font-family:var(--sans);line-height:1.65}.wrap{width:min(1420px,calc(100% - 48px));margin:auto}.hero{min-height:800px;padding:54px 0 42px;display:grid;grid-template-rows:auto 1fr auto}.eyebrow{display:flex;align-items:center;gap:10px;color:var(--green);font:700 13px var(--mono);letter-spacing:.16em;text-transform:uppercase}.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 18px var(--green)}h1{font-size:clamp(42px,6vw,78px);line-height:1.04;letter-spacing:-.045em;margin:18px 0 18px;max-width:1100px}.lead{max-width:890px;font-size:21px;color:#c8d7e6;margin:0}.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:center;margin-top:36px}.card{background:linear-gradient(145deg,rgba(16,26,37,.97),rgba(8,14,22,.97));border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.28)}.summary{padding:28px}.summary h2,.section-title{font-size:28px;margin:0 0 18px}.pill-row{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}.pill{padding:7px 12px;border:1px solid #31516b;border-radius:999px;color:#cbeafa;font:600 12px var(--mono);background:#0a1d29}.truth{border-left:4px solid var(--amber);padding:14px 16px;background:rgba(255,200,87,.08);border-radius:0 12px 12px 0;color:#f7e7bb}.truth strong{color:var(--amber)}.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}.metric{padding:15px;border:1px solid #1c3042;background:#07111a;border-radius:14px}.metric b{display:block;font:800 18px var(--mono);color:var(--cyan)}.metric span{font-size:12px;color:var(--muted)}.diagram{padding:18px;min-height:510px;display:flex;align-items:center;justify-content:center}.diagram svg{width:100%;height:auto;display:block}.caption{font-size:12px;color:var(--muted);margin-top:10px}.hero-foot{display:flex;justify-content:space-between;align-items:center;padding-top:24px;border-top:1px solid #152333;color:var(--muted);font:12px var(--mono)}section{padding:74px 0}.section-head{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px}.kicker{color:var(--cyan);font:700 12px var(--mono);letter-spacing:.16em}.section-head p{color:var(--muted);margin:6px 0 0}.pipeline{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}.step{position:relative;padding:21px 18px;min-height:225px}.step:not(:last-child)::after{content:"→";position:absolute;right:-20px;top:45%;z-index:2;color:var(--cyan);font:700 24px var(--mono)}.num{font:800 12px var(--mono);color:var(--green)}.step h3{font-size:19px;margin:10px 0 8px}.step p{font-size:14px;color:#adbed0;margin:0}.step code{display:block;color:var(--cyan);font:12px var(--mono);margin-top:13px}.pseudo-layout{display:grid;grid-template-columns:1.22fr .78fr;gap:22px}.code-card{overflow:hidden}.code-head{display:flex;justify-content:space-between;align-items:center;padding:13px 18px;border-bottom:1px solid var(--line);background:#080e16;font:12px var(--mono);color:var(--muted)}pre{margin:0;padding:25px 28px;overflow:auto;color:#d9e7f5;font:14px/1.7 var(--mono);tab-size:2}.kw{color:#ff8bd1}.fn{color:#65d9ff}.val{color:#9cff8d}.com{color:#6f8298}.side-stack{display:grid;gap:16px}.side{padding:20px}.side h3{margin:0 0 10px;font-size:17px}.side ul{margin:0;padding-left:19px;color:#b8c8d7;font-size:14px}.formula{font:700 18px/1.6 var(--mono);color:var(--green);background:#06130e;border:1px solid #1f5138;padding:15px;border-radius:12px}.compare{display:grid;grid-template-columns:1fr 1fr;gap:18px}.profile{padding:24px}.profile h3{margin:0 0 10px}.profile.generic{border-top:3px solid var(--violet)}.profile.formal{border-top:3px solid var(--green)}.profile table{width:100%;border-collapse:collapse;font-size:14px}.profile td{padding:10px 4px;border-bottom:1px solid #1b2b3b;vertical-align:top}.profile td:first-child{color:var(--muted);width:34%}.gates{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.gate{padding:20px}.gate .icon{font:800 24px var(--mono);color:var(--red)}.gate h3{font-size:16px;margin:8px 0}.gate p{font-size:13px;color:var(--muted);margin:0}.evidence{padding:26px}.evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.source{font:13px var(--mono);background:#07111a;border:1px solid #1b3042;padding:13px;border-radius:10px;color:#bcd0e3}.source b{color:var(--cyan)}footer{padding:38px 0 56px;color:var(--muted);font-size:12px;border-top:1px solid #152333}.tag{color:var(--green);font-family:var(--mono)}
@@ -15,22 +15,22 @@
 <header class="hero">
 <div class="wrap">
 <div class="eyebrow"><span class="dot"></span> Raspberry Pi 5 · CPU/OpenCV · Edge-side Vision</div>
-<h1>雷射光點 × 參考線定位<br>端側偵測演算法</h1>
-<p class="lead">從 WebRTC／RTSP 相機畫面，定位綠色雷射光點中心，搭配固定參考交點計算偏移，輸出偏轉鏡 A／B 的修正方向。</p>
+<h1>雷射光點 × 動態銀框中心<br>端側偵測演算法</h1>
+<p class="lead">從 WebRTC／RTSP 相機畫面，逐幀擬合銀框外緣的橢圓中心，再量測綠色光點相對偏移，輸出偏轉鏡 A／B 的修正方向。</p>
 <div class="hero-grid">
 <div class="card summary">
 <h2>主管先看：演算法在做什麼？</h2>
 <p>它把一張相機影像轉成一個可操作的校正結果：<strong>光點在哪裡、相對目標中心偏多少、應往哪個方向調整。</strong></p>
 <div class="pill-row"><span class="pill">NO ML MODEL</span><span class="pill">5 FPS ANALYSIS</span><span class="pill">GREEN-EXCESS</span><span class="pill">FAIL-CLOSED</span></div>
-<div class="truth"><strong>術語釐清：</strong>目前程式不是找「線段端點」。它定位的是①綠色光點加權中心、②四條參考線方向（generic profile）、③共同交點或固定交點。正式固定米字 profile 直接使用相機校準交點。</div>
+<div class="truth"><strong>正式模式：</strong>綠光是被測量物，不能參與目標中心估計。程式先從當前 frame 的銀框外緣擬合橢圓，經連續幀鎖定後才發布中心；銀框不可信時直接回傳 undetermined。</div>
 <div class="metric-grid">
 <div class="metric"><b>G−max(R,B)</b><span>排除中性灰／銀色接收面</span></div>
-<div class="metric"><b>Target-near CC</b><span>中心 60 px 內綠色分瓣聯集＋面積閘門</span></div>
+<div class="metric"><b>Ellipse lock</b><span>外緣擬合＋品質閘門＋連續幀鎖定</span></div>
 <div class="metric"><b>Δx / Δy</b><span>Mirror A 水平／B 垂直</span></div>
 </div>
 </div>
 <div class="card diagram">
-<svg viewBox="0 0 620 500" role="img" aria-label="相機畫面中的綠色光點、固定交點和偏移向量">
+<svg viewBox="0 0 620 500" role="img" aria-label="相機畫面中的綠色光點、動態銀框中心和偏移向量">
 <defs><radialGradient id="glow"><stop offset="0" stop-color="#d8ffd6"/><stop offset=".45" stop-color="#7dff77"/><stop offset="1" stop-color="#2e9c45" stop-opacity=".2"/></radialGradient><linearGradient id="metal" x1="0" x2="1"><stop stop-color="#6d7780"/><stop offset=".35" stop-color="#eff4f6"/><stop offset=".62" stop-color="#7e8992"/><stop offset="1" stop-color="#d5dbde"/></linearGradient><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6Z" fill="#44d7ff"/></marker></defs>
 <rect x="30" y="35" width="560" height="410" rx="22" fill="#05090e" stroke="#223246" stroke-width="2"/><text x="52" y="67" fill="#98a9bc" font-family="monospace" font-size="13">CURRENT CAMERA FRAME / ROI</text>
 <ellipse cx="320" cy="250" rx="178" ry="136" fill="none" stroke="url(#metal)" stroke-width="26"/>
@@ -41,7 +41,7 @@
 <line x1="324" y1="247" x2="361" y2="221" stroke="#44d7ff" stroke-width="3" marker-end="url(#arr)"/>
 <line x1="320" y1="362" x2="367" y2="362" stroke="#44d7ff" stroke-width="2" marker-end="url(#arr)"/><text x="335" y="386" fill="#44d7ff" font-family="monospace" font-size="14">Δx → Mirror A</text>
 <line x1="469" y1="250" x2="469" y2="217" stroke="#b59cff" stroke-width="2" marker-end="url(#arr)"/><text x="480" y="239" fill="#b59cff" font-family="monospace" font-size="14">Δy</text><text x="480" y="257" fill="#b59cff" font-family="monospace" font-size="12">Mirror B</text>
-<g font-family="sans-serif" font-size="13"><rect x="58" y="94" width="165" height="48" rx="10" fill="#0b1923" stroke="#31516b"/><text x="75" y="115" fill="#eef6ff">綠色光點中心</text><text x="75" y="132" fill="#7dff77">weighted centroid</text><line x1="223" y1="118" x2="342" y2="205" stroke="#31516b"/><rect x="385" y="78" width="166" height="48" rx="10" fill="#1d1709" stroke="#6a5523"/><text x="401" y="99" fill="#eef6ff">固定參考交點</text><text x="401" y="116" fill="#ffc857">camera calibration</text><line x1="430" y1="126" x2="328" y2="239" stroke="#6a5523"/></g>
+<g font-family="sans-serif" font-size="13"><rect x="58" y="94" width="165" height="48" rx="10" fill="#0b1923" stroke="#31516b"/><text x="75" y="115" fill="#eef6ff">綠色光點中心</text><text x="75" y="132" fill="#7dff77">weighted centroid</text><line x1="223" y1="118" x2="342" y2="205" stroke="#31516b"/><rect x="385" y="78" width="166" height="48" rx="10" fill="#1d1709" stroke="#6a5523"/><text x="401" y="99" fill="#eef6ff">動態銀框中心</text><text x="401" y="116" fill="#ffc857">current-frame ellipse</text><line x1="430" y1="126" x2="328" y2="239" stroke="#6a5523"/></g>
 </svg>
 </div>
 </div>
@@ -49,65 +49,93 @@
 </div>
 </header>
 <main>
-<section><div class="wrap"><div class="section-head"><div><div class="kicker">ALGORITHM PIPELINE</div><h2 class="section-title">五個步驟，從 frame 到修正方向</h2></div><p>每一步都有拒絕條件。資料不足時回傳 <code>undetermined</code>，不把缺測量誤包裝成已對準。</p></div>
+<section><div class="wrap"><div class="section-head"><div><div class="kicker">ALGORITHM PIPELINE</div><h2 class="section-title">五個步驟，從 frame 到修正方向</h2></div><p>每一步都有拒絕條件。資料不足時回傳 <code>undetermined</code>，不沿用舊中心猜測已對準。</p></div>
 <div class="pipeline">
 <div class="card step"><span class="num">01 / INPUT</span><h3>取像與曝光檢查</h3><p>從既有 RTSP <code>/cam</code> 取 frame，依 percentile 評估曝光、動態範圍與 ROI。</p><code>assess_exposure(frame)</code></div>
-<div class="card step"><span class="num">02 / SEGMENT</span><h3>綠色差分遮罩</h3><p>計算每個 pixel 的綠色優勢，讓灰、白、銀色接收面分數接近零。</p><code>score = G − max(R,B)</code></div>
-<div class="card step"><span class="num">03 / LOCALIZE</span><h3>光點中心定位</h3><p>固定交點先轉成 ROI-local 座標，再聯集中心 60 px 內的綠色分瓣；面積通過才做超閾值權重 centroid。</p><code>Σ(w·x)/Σw, Σ(w·y)/Σw</code></div>
-<div class="card step"><span class="num">04 / REFERENCE</span><h3>取得參考中心</h3><p>正式 profile 用相機校準 fixed intersection；generic 才用 Hough＋TLS 擬合四臂交點。</p><code>target = fixed or LS-crossing</code></div>
-<div class="card step"><span class="num">05 / DIAGNOSE</span><h3>偏移與狀態判定</h3><p>扣除相機偏差 reference，超過 tolerance 才產生 A/B finding；連續穩定才 aligned。</p><code>corrected = raw − reference</code></div>
+<div class="card step"><span class="num">02 / RING FIT</span><h3>銀框外緣擬合</h3><p>三個灰階 cut（0.24／0.30／0.36）各自移除綠光，對每個夠大的外輪廓擬合 ellipse 並跑同一組閘門＋外緣測試（固定 72 條射線中至少 36 條：該射線從邊緣外 4 px 到 max(12, 0.5ρ) px 每 1 px 的所有樣本都在 ROI 內、非綠光、且嚴格低於 base cut；未知樣本永不算數）；最大的通過者定義外環，同環取 RMS 最低，任何競爭橢圓 → ring_ambiguous。</p><code>measure_ring(region)</code></div>
+<div class="card step"><span class="num">03 / LOCK</span><h3>動態中心鎖定</h3><p>連續三幀中心、axes 與取樣邊界變化皆 ≤ 3 px（ring_max_step_px）才鎖定；突跳、缺環、品質不足或 ROI／frame 幾何改變就重新取得。</p><code>current-frame ring centre</code></div>
+<div class="card step"><span class="num">04 / SPOT</span><h3>綠色光點定位</h3><p>excess ≥ 25 的範圍，只保留含 ≥ 40 種子像素、且到達銀框中心 60 px 內的分瓣；面積通過才以 max(excess − 25, 0) 加權 centroid。</p><code>Σ(w·x)/Σw, Σ(w·y)/Σw</code></div>
+<div class="card step"><span class="num">05 / DIAGNOSE</span><h3>偏移與狀態判定</h3><p><code>spot − ring centre</code> 超過 tolerance 才產生 Mirror A/B finding；穩定後才 aligned。</p><code>Δx → A · Δy → B</code></div>
 </div></div></section>
-<section><div class="wrap"><div class="section-head"><div><div class="kicker">IMPLEMENTABLE PSEUDOCODE</div><h2 class="section-title">可直接對照程式的 Pseudocode</h2></div><p>下列版本對應正式「固定米字＋綠色光點」profile；不包含 UI、RTSP publish 與 overlay 繪製。</p></div>
+<section><div class="wrap"><div class="section-head"><div><div class="kicker">IMPLEMENTABLE PSEUDOCODE</div><h2 class="section-title">可直接對照程式的 Pseudocode</h2></div><p>下列版本對應正式 <code>silver_ring</code> profile；不包含 UI、RTSP publish 與 overlay 繪製。</p></div>
 <div class="pseudo-layout">
-<div class="card code-card"><div class="code-head"><span>DETECT_ALIGNMENT(frame, config)</span><span>O(pixels) + connected components</span></div><pre><span class="kw">function</span> <span class="fn">DETECT_ALIGNMENT</span>(frame, cfg):
+<div class="card code-card"><div class="code-head"><span>DETECT_ALIGNMENT(frame, config, state)</span><span>O(pixels) + ellipse fit</span></div><pre><span class="kw">function</span> <span class="fn">DETECT_ALIGNMENT</span>(frame, cfg, state):
   <span class="kw">if</span> frame is missing:
+    state.<span class="fn">RESET_RING_LOCK</span>()
     <span class="kw">return</span> UNDETERMINED(<span class="val">"no_frame"</span>)
 
   exposure = <span class="fn">ASSESS_EXPOSURE</span>(frame, cfg)
   <span class="kw">if not</span> exposure.usable:
+    state.<span class="fn">RESET_RING_LOCK</span>()
     <span class="kw">return</span> UNDETERMINED(exposure.reason)
 
   region, origin = <span class="fn">CROP_ROI</span>(frame, cfg.roi)
-
-  <span class="com"># 1) Segment green laser; neutral gray/silver → near zero.</span>
   B, G, R = <span class="fn">SPLIT_CHANNELS</span>(region)
-  score = G - MAX(R, B)
-  mask  = score ≥ cfg.spot_green_excess_min
-  mask  = <span class="fn">MORPH_OPEN_CLOSE</span>(mask)
+  excess = G - MAX(R, B)
+  strong = excess ≥ cfg.spot_green_excess_min            <span class="com"># 40: evidence (seed)</span>
+  weak = <span class="fn">CLEAN</span>(excess ≥ cfg.spot_green_grow_min)       <span class="com"># 25: extent; open + close</span>
+  seeded = components of weak (8-connected) containing a strong pixel
+  ring_green = strong OR seeded                           <span class="com"># superset of any accepted spot</span>
+  near_green = <span class="fn">DILATE</span>(ring_green, 3 px)                <span class="com"># once per frame</span>
 
-  components = <span class="fn">CONNECTED_COMPONENTS_8</span>(mask)
-  <span class="kw">if</span> components is empty:
-    <span class="kw">return</span> UNDETERMINED(<span class="val">"no_spot"</span>)
+  <span class="com"># 1) Ring target: current-frame outer geometry, independent of laser.</span>
+  <span class="kw">if</span> (frame size, region shape, origin) differs from state.geometry:
+    state.<span class="fn">RESET_RING_LOCK</span>()                      <span class="com"># fresh acquisition</span>
+    state.geometry = (frame size, region shape, origin)
+  passing = []
+  base_reason = <span class="val">"ring_not_found"</span>          <span class="com"># kept if the base cut has no eligible contour</span>
+  <span class="kw">for</span> r <span class="kw">in</span> [cfg.ring_rel_threshold] + cfg.ring_extra_rel_thresholds:   <span class="com"># 0.24, 0.30, 0.36</span>
+    bright = gray(region) &gt; dark + r × (bright_pct - dark)
+    bright = bright AND NOT ring_green
+    contours = EXTERNAL_CONTOURS(bright) with area ≥ smallest admissible ring
+    <span class="kw">for</span> contour <span class="kw">in</span> contours (largest first):
+      fit = <span class="fn">FIT_ELLIPSE</span>(DROP_ROI_EDGE_POINTS_AND(contour, near_green))
+      reason = <span class="fn">GATES</span>(fit)   <span class="com"># coverage/in_roi, axes/ratio, RMS</span>
+      <span class="kw">if</span> reason is none <span class="kw">and</span> DARK_RAYS(fit, base_cut) &lt; <span class="val">36</span>:   <span class="com"># of a fixed 72</span>
+        reason = <span class="val">"ring_not_outer"</span>
+      <span class="com"># DARK_RAYS: 72 rays from the fit centre; on each, every 1 px from 4 to</span>
+      <span class="com"># max(12, 0.5 × rho) px past the fit edge (rho = centre-to-edge length).</span>
+      <span class="com"># A ray counts only if ALL its samples (≥ 9) are in the ROI, not green,</span>
+      <span class="com"># and gray &lt; base_cut (a sample AT the cut is not dark). Unknown never counts.</span>
+      <span class="kw">if</span> r is the base cut <span class="kw">and</span> contour is the largest: base_reason = reason
+      <span class="kw">if</span> reason is none: passing += fit
 
-  <span class="com"># Fixed centre is full-frame; component pixels are ROI-local.</span>
-  target_local = cfg.fixed_intersection_px - origin
-  near = components that reach within
-         cfg.fixed_spot_neighbourhood_radius_px of target_local
-  <span class="kw">if</span> near is empty:
-    <span class="kw">return</span> UNDETERMINED(<span class="val">"no_spot"</span>)
+  <span class="kw">if</span> passing is empty:
+    state.<span class="fn">RESET_RING_LOCK</span>()
+    <span class="kw">return</span> UNDETERMINED(base_reason)       <span class="com"># ring_not_found / partial / implausible / poor_fit / not_outer</span>
+  outer = largest-area fit <span class="kw">in</span> passing
+  same = [outer]
+  <span class="kw">for</span> fit <span class="kw">in</span> passing except outer:
+    <span class="kw">if</span> centre, axes and boundary within cfg.ring_max_step_px of outer: same += fit
+    <span class="kw">elif</span> fit inside outer to within cfg.ring_max_fit_rms_px: skip     <span class="com"># face / shaded ring</span>
+    <span class="kw">else</span>:
+      state.<span class="fn">RESET_RING_LOCK</span>()
+      <span class="kw">return</span> UNDETERMINED(<span class="val">"ring_ambiguous"</span>)
+  ring = lowest-RMS fit <span class="kw">in</span> same
 
-  <span class="com"># Fixed separators split one return into up to eight petals.</span>
+  <span class="kw">if</span> ring differs from previous centre, axes or boundary by &gt; cfg.ring_max_step_px:
+    state.ring_run = <span class="val">1</span>
+  <span class="kw">else</span>:
+    state.ring_run += <span class="val">1</span>
+  state.previous_ring = ring
+  <span class="kw">if</span> state.ring_run &lt; cfg.ring_lock_frames:
+    <span class="kw">return</span> UNDETERMINED(<span class="val">"ring_acquiring"</span>)
+  target = ring.current_frame_centre
+
+  <span class="com"># 2) Green spot: target-near petals, never used to estimate target.</span>
+  <span class="com"># seeded: faint-only components never count; faint green connected</span>
+  <span class="com"># to a seeded component (incl. via close) is part of it, in full.</span>
+  target_local = target - origin
+  near = seeded components reaching cfg.fixed_spot_neighbourhood_radius_px of target_local
   blob = <span class="fn">UNION</span>(near)
-  <span class="kw">if</span> blob.area outside
-     [cfg.min_spot_area_px, cfg.max_spot_area_px]:
+  <span class="kw">if</span> blob missing:
+    <span class="kw">return</span> UNDETERMINED(<span class="val">"no_spot"</span>)
+  <span class="kw">if</span> blob.area outside [cfg.min_spot_area_px, cfg.max_spot_area_px]:
     <span class="kw">return</span> UNDETERMINED(<span class="val">"spot_area_out_of_bounds"</span>)
 
-  <span class="com"># 2) Sub-pixel-like centre using excess above threshold.</span>
-  weights = score[blob] - cfg.spot_green_excess_min
-  spot_local.x = SUM(weights * blob.x) / SUM(weights)
-  spot_local.y = SUM(weights * blob.y) / SUM(weights)
-  spot = spot_local + origin
-
-  <span class="com"># 3) Reference centre is calibration tied to current camera pose.</span>
-  target = cfg.fixed_intersection_px
-  <span class="kw">if</span> target is missing:
-    lines  = <span class="fn">FIT_4_ARMS_HOUGH_PLUS_TLS</span>(region, spot)
-    target = <span class="fn">LEAST_SQUARES_INTERSECTION</span>(lines)
-  <span class="kw">if</span> target is missing:
-    <span class="kw">return</span> UNDETERMINED(<span class="val">"no_intersection"</span>)
-
-  raw_offset = spot - target
-  corrected  = raw_offset - cfg.offset_reference_px
+  weights = MAX(excess[blob] - cfg.spot_green_grow_min, <span class="val">0</span>)   <span class="com"># close-filled pixels: weight 0</span>
+  spot = weighted_centroid(blob, weights) + origin
+  corrected = (spot - target) - cfg.offset_reference_px
 
   findings = []
   <span class="kw">if</span> ABS(corrected.x) &gt; cfg.offset_tolerance_px:
@@ -115,40 +143,41 @@
   <span class="kw">if</span> ABS(corrected.y) &gt; cfg.offset_tolerance_px:
     findings += MIRROR_B(correction_direction(corrected.y))
 
-  confidence = <span class="val">0.95</span> <span class="com"># capped; only after valid colour/area evidence</span>
+  confidence = <span class="val">0.95</span> × ring.quality
   <span class="kw">if</span> findings is not empty:
     <span class="kw">return</span> PLEASE_ADJUST(findings, confidence)
-
-  stable_streak += <span class="val">1</span>
+  <span class="kw">if</span> confidence &lt; cfg.min_alignment_confidence:   <span class="com"># shipped 0.20</span>
+    <span class="kw">return</span> UNDETERMINED(<span class="val">"low_confidence"</span>)
+  stable_streak = UPDATE_STABILITY(corrected)
   <span class="kw">if</span> stable_streak ≥ cfg.stable_frames:
     <span class="kw">return</span> ALIGNED(confidence)
   <span class="kw">return</span> ADJUSTING(confidence)</pre></div>
 <div class="side-stack">
-<div class="card side"><h3>核心公式</h3><div class="formula">green = G − max(R,B)<br>spot = Σ(w·p) / Σw<br>raw = spot − target<br>corrected = raw − bias</div></div>
-<div class="card side"><h3>方向契約</h3><ul><li>光點在中心右側 → Mirror A 向左修正</li><li>光點在中心左側 → Mirror A 向右修正</li><li>影像 y 向下；光點偏下 → Mirror B 向上</li><li>固定米字 profile 不輸出 cross rotation</li></ul></div>
-<div class="card side"><h3>為何不用單純亮度？</h3><ul><li>銀圈與灰色接收面本身很亮</li><li>luminance 最大區塊會變成整個內圓</li><li>green-excess 只保留綠色相對 R/B 的優勢</li><li>60 px 中心鄰域排除遠端綠色雜訊</li><li>面積閘門再排除噪點與大面積誤判</li></ul></div>
+<div class="card side"><h3>核心公式</h3><div class="formula">excess = G − max(R,B)<br>w = max(excess − 25, 0)<br>spot = Σ(w·p) / Σw<br>raw = spot − target<br>corrected = raw − bias</div></div>
+<div class="card side"><h3>方向契約</h3><ul><li>光點在中心右側 → Mirror A 向左修正</li><li>光點在中心左側 → Mirror A 向右修正</li><li>影像 y 向下；光點偏下 → Mirror B 向上</li><li>正式 silver_ring profile 只輸出 Mirror A／B</li></ul></div>
+<div class="card side"><h3>為何分開兩種證據？</h3><ul><li>銀框外緣亮度幾何決定 target</li><li>green-excess 只定位被測量的綠光</li><li>擬合前移除整個已接受的綠光範圍（≥40 及其種子化的 ≥25 分量）與其 3 px 鄰域；綠光只會移除支撐，不會新增（移除仍可能使中心微移）</li><li>60 px target 鄰域排除遠端綠色雜訊</li><li>任何一側證據不足都 fail closed</li></ul></div>
 </div>
 </div></div></section>
-<section><div class="wrap"><div class="section-head"><div><div class="kicker">TWO GEOMETRY PROFILES</div><h2 class="section-title">通用四線偵測 vs. 正式固定參考</h2></div><p>兩條 code path 共用光點定位，但參考中心的來源不同。主管簡報應避免把兩者混為一談。</p></div>
+<section><div class="wrap"><div class="section-head"><div><div class="kicker">TWO GEOMETRY PROFILES</div><h2 class="section-title">通用四線偵測 vs. 正式動態銀框</h2></div><p>兩條 code path 共用光點定位，但參考中心的來源不同。主管簡報應避免把兩者混為一談。</p></div>
 <div class="compare">
 <div class="card profile generic"><h3>Generic profile｜四線可動模擬</h3><table><tr><td>光點</td><td>luminance 或 green-excess</td></tr><tr><td>線條</td><td>local black-hat → Hough coarse seeds</td></tr><tr><td>精修</td><td>Iterative total least squares</td></tr><tr><td>選線</td><td>共同交點 residual 最小</td></tr><tr><td>交點</td><td>四條 normal equation 最小平方解</td></tr><tr><td>輸出</td><td>Mirror A/B ＋ Cross A/B</td></tr></table></div>
-<div class="card profile formal"><h3>Formal profile｜固定米字實機</h3><table><tr><td>光點</td><td>green-excess＋中心 60 px 分瓣聯集</td></tr><tr><td>座標</td><td>full-frame 交點轉成 ROI-local 篩選，再把 spot 加回 origin</td></tr><tr><td>線條</td><td>固定於螢幕，不需每幀重估</td></tr><tr><td>交點</td><td>目前 camera pose 校準值</td></tr><tr><td>相機移動</td><td>必須重新量 fixed intersection／bias</td></tr><tr><td>信心</td><td>有效曝光＋鄰域內綠光面積證據，cap 0.95</td></tr><tr><td>輸出</td><td>只有 Mirror A（x）／B（y）</td></tr></table></div>
+<div class="card profile formal"><h3>Formal profile｜動態銀框實機</h3><table><tr><td>光點</td><td>green-excess ≥25 範圍，需 ≥40 種子；中心 60 px 分瓣聯集</td></tr><tr><td>目標</td><td>當前 frame 銀框外緣 ellipse centre</td></tr><tr><td>品質</td><td>三個 cut、每個夠大外輪廓同一組閘門：尺寸、比例、coverage、in-ROI、fit RMS、外緣外側須暗；所有通過者須為同一外環</td></tr><tr><td>鎖定</td><td>連續 3 幀；中心、axes 與取樣邊界每幀變化皆 ≤ 3 px；幾何改變重新鎖定</td></tr><tr><td>相機移動</td><td>小幅跟隨；突跳先拒絕，穩定後重新鎖定</td></tr><tr><td>信心</td><td>0.95 × ring quality；綠光另有面積閘門</td></tr><tr><td>輸出</td><td>只有 Mirror A（x）／B（y）</td></tr></table></div>
 </div></div></section>
-<section><div class="wrap"><div class="section-head"><div><div class="kicker">FAIL-CLOSED SAFETY</div><h2 class="section-title">四道拒絕閘門</h2></div><p>演算法的安全性不在於「每幀都有答案」，而在於證據不足時明確拒絕回答。</p></div>
+<section><div class="wrap"><div class="section-head"><div><div class="kicker">FAIL-CLOSED SAFETY</div><h2 class="section-title">四道拒絕閘門</h2></div><p>演算法的安全性不在於「每幀都有答案」，而在於銀框或綠光證據不足時明確拒絕回答。</p></div>
 <div class="gates">
 <div class="card gate"><div class="icon">01</div><h3>影像／曝光無效</h3><p>no frame、under/overexposure、dynamic range 不足 → undetermined。</p></div>
-<div class="card gate"><div class="icon">02</div><h3>找不到綠光</h3><p>沒有 connected component 或綠色優勢不足 → no_spot。</p></div>
-<div class="card gate"><div class="icon">03</div><h3>區塊面積不合理</h3><p>小於噪點下限或大於目標上限 → spot_area_out_of_bounds。</p></div>
-<div class="card gate"><div class="icon">04</div><h3>尚未連續穩定</h3><p>單一幀在 tolerance 內只算 adjusting；連續達 stable_frames 才 aligned。</p></div>
+<div class="card gate"><div class="icon">02</div><h3>銀框幾何不可信</h3><p>缺環、裁切、尺寸／比例不合理、coverage 或 fit RMS 不足、擬合邊緣外側 72 條射線中不足 36 條全程（4 px 至 max(12, 0.5ρ) px）確認暗於 base cut（綠光／出 ROI 樣本不算證據），或同 cut／跨 cut 出現競爭橢圓 → ring_* reason（含 ring_not_outer、ring_ambiguous）。</p></div>
+<div class="card gate"><div class="icon">03</div><h3>銀框尚未鎖定</h3><p>初見、中心／axes／取樣邊界突跳（&gt; 3 px）或 ROI／frame 幾何改變 → ring_acquiring；連續穩定後才重新發布 target。</p></div>
+<div class="card gate"><div class="icon">04</div><h3>綠光證據不足</h3><p>沒有鄰近 component，或面積超出上下限 → no_spot／spot_area_out_of_bounds。</p></div>
 </div></div></section>
 <section><div class="wrap"><div class="card evidence"><div class="section-head"><div><div class="kicker">SOURCE TRACEABILITY</div><h2 class="section-title">內容依據與實作邊界</h2></div><p>這份 Artifact 的演算法敘述直接對照 repository，不把 calibration 數字包裝成可跨相機通用的常數。</p></div>
 <div class="evidence-grid">
-<div class="source"><b>光點／線條特徵：</b><br>detector/laser_features.py<br><span>measure_spot · measure_features · _fit_arms_in_mask · intersect_lines</span></div>
+<div class="source"><b>銀框／光點特徵：</b><br>detector/laser_features.py<br><span>measure_ring · FeatureAnalyzer · measure_spot · _assemble_on_ring</span></div>
 <div class="source"><b>偏移／方向／狀態：</b><br>detector/laser_diagnose.py<br><span>diagnose · _mirror_findings · _confidence</span></div>
 <div class="source"><b>參數與嚴格驗證：</b><br>detector/laser_config.py<br><span>DEFAULT_CONFIG · _validate</span></div>
-<div class="source"><b>實機 profile：</b><br>config/detector.json<br><span>green_excess · fixed_intersection · adjustable_crosses=false</span></div>
+<div class="source"><b>實機 profile：</b><br>config/detector.json<br><span>reference_mode=silver_ring · green_excess · adjustable_crosses=false</span></div>
 </div>
-<p class="caption">限制：fixed_intersection_px 與 offset_reference_px 是特定相機姿態下的 camera-space calibration；相機位置改變後必須重錄並重校，不具物理毫米或 homography 意義。</p>
+<p class="caption">限制：輸出仍是 camera-space pixels，不具物理毫米或 homography 意義。動態 reference 可跟隨 ROI 內的小幅位移，但新辦公室仍須現場驗證銀框完整入鏡、尺寸範圍與曝光品質。</p>
 </div></div></section>
 </main>
 <footer><div class="wrap"><span class="tag">MEIYI ARTIFACT</span> · 雷射定位端側偵測演算法 · Single-file HTML · 無外部 CDN／無 JavaScript</div></footer>

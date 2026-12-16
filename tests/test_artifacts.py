@@ -377,6 +377,29 @@ class TestUnits(unittest.TestCase):
             self.assertNotIn("ExecStartPre=+", text, key)
 
 
+class TestPseudocodeArtifact(unittest.TestCase):
+    def test_pseudocode_shows_the_confidence_floor_before_alignment(self):
+        # detector/laser_diagnose.py: out-of-tolerance findings report first;
+        # otherwise confidence < min_alignment_confidence is undetermined
+        # (low_confidence) and never reaches the stability / ALIGNED decision.
+        import html
+        import re
+        page = read("artifacts/laser-line-edge-detection-pseudocode.html")
+        code = html.unescape(re.sub(r"<[^>]+>", "", page))
+        computed = code.index("confidence = 0.95 × ring.quality")
+        floor = re.search(
+            r"\n(\s*)if confidence < cfg\.min_alignment_confidence:[ \t]*(?:#[^\n]*)?\n"
+            r"\1\s+return UNDETERMINED\(\"low_confidence\"\)",
+            code,
+        )
+        self.assertIsNotNone(floor, "pseudocode omits the low_confidence floor")
+        self.assertLess(computed, floor.start())
+        self.assertLess(code.index("return PLEASE_ADJUST(findings, confidence)"),
+                        floor.start())
+        self.assertLess(floor.end(), code.index("UPDATE_STABILITY(corrected)"))
+        self.assertLess(floor.end(), code.index("return ALIGNED(confidence)"))
+
+
 class TestStaticServer(unittest.TestCase):
     def test_static_server_defaults_to_loopback_and_the_web_directory(self):
         text = read("bin/static_server.py")

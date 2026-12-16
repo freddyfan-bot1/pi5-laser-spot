@@ -204,12 +204,18 @@ class TestOffsetReferenceConfig(unittest.TestCase):
         self.assertEqual(list(DEFAULT_CONFIG["offset_reference_px"]), [0.0, 0.0])
 
     def test_the_shipped_config_carries_the_measured_camera_reference(self):
+        # The shipped profile measures against the current frame's silver-ring
+        # centre, whose formal reference is zero. SHIPPED_REFERENCE remains the
+        # legacy fixed-米 profile's measured value (test_live_camera_reference).
         data = shipped_json()
         self.assertIn("offset_reference_px", data)
-        self.assertEqual([float(v) for v in data["offset_reference_px"]], SHIPPED_REFERENCE)
+        self.assertEqual(data["reference_mode"], "silver_ring")
+        self.assertEqual([float(v) for v in data["offset_reference_px"]], [0.0, 0.0])
         loaded = load_config(path=SHIPPED_PATH)["offset_reference_px"]
-        self.assertAlmostEqual(loaded[0], SHIPPED_REFERENCE[0])
-        self.assertAlmostEqual(loaded[1], SHIPPED_REFERENCE[1])
+        self.assertEqual(loaded, [0.0, 0.0])
+        legacy = load_config(overrides={"offset_reference_px": list(SHIPPED_REFERENCE)})
+        self.assertAlmostEqual(legacy["offset_reference_px"][0], SHIPPED_REFERENCE[0])
+        self.assertAlmostEqual(legacy["offset_reference_px"][1], SHIPPED_REFERENCE[1])
 
     def test_the_reference_is_normalised_to_two_floats(self):
         value = load_config(overrides={"offset_reference_px": [3, -4]})["offset_reference_px"]

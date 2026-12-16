@@ -37,6 +37,14 @@ FIXED_INTERSECTION = [289.51, 274.793]
 RETIRED_FIXED_INTERSECTION = [309.5, 268.5]
 RETIRED_OFFSET_REFERENCE = [-3.599, -2.640]
 NOMINAL_ARMS = [0.0, 45.0, 90.0, 135.0]
+# The explicit legacy fixed-米 profile this calibration describes.
+LEGACY_FIXED_PROFILE = {
+    "reference_mode": "fixed_intersection",
+    "fixed_intersection_px": FIXED_INTERSECTION,
+    "offset_reference_px": [0.308, -1.703],
+    "spot_color_mode": "green_excess",
+    "adjustable_crosses": False,
+}
 # Every green-excess pixel seen over the whole recording, processing pixels.
 GREEN_EXTENT = {"x_min": 238, "y_min": 240, "x_max": 342, "y_max": 313}
 
@@ -97,23 +105,34 @@ class TestCurrentViewEvidence(unittest.TestCase):
             self.assertLess(abs(per_window[0] - wanted[0]), 0.15)
             self.assertLess(abs(per_window[1] - wanted[1]), 0.15)
 
-    def test_shipped_offset_is_the_twenty_five_sample_component_median(self):
+    # The shipped profile now measures against the dynamic silver-ring centre
+    # (tests/test_silver_ring_reference.py), whose formal offset reference is
+    # [0, 0]. The fixed-米 calibration below stays locked to its evidence as the
+    # explicit legacy `fixed_intersection` profile.
+    def test_legacy_offset_is_the_twenty_five_sample_component_median(self):
         wanted = median_offset_reference()
         self.assertEqual(wanted, [0.308, -1.703])
-        self.assertEqual([float(v) for v in shipped_json()["offset_reference_px"]], wanted)
+        legacy = load_config(overrides=LEGACY_FIXED_PROFILE)
+        self.assertEqual(legacy["offset_reference_px"], wanted)
+        self.assertEqual([float(v) for v in shipped_json()["offset_reference_px"]], [0.0, 0.0])
 
-    def test_shipped_fixed_intersection_is_the_measured_current_mi_centre(self):
+    def test_legacy_fixed_intersection_is_the_measured_current_mi_centre(self):
+        legacy = load_config(overrides=LEGACY_FIXED_PROFILE)
+        self.assertEqual(legacy["reference_mode"], "fixed_intersection")
+        self.assertEqual(legacy["fixed_intersection_px"], FIXED_INTERSECTION)
         data = shipped_json()
-        self.assertEqual([float(v) for v in data["fixed_intersection_px"]], FIXED_INTERSECTION)
+        self.assertEqual(data["reference_mode"], "silver_ring")
+        self.assertIsNone(data["fixed_intersection_px"])
         self.assertEqual([float(v) for v in data["arm_reference_angles_deg"]], NOMINAL_ARMS)
         self.assertIs(data["adjustable_crosses"], False)
 
     def test_the_pre_move_calibration_is_not_reused(self):
         data = shipped_json()
-        self.assertNotEqual([float(v) for v in data["fixed_intersection_px"]],
-                            RETIRED_FIXED_INTERSECTION)
+        self.assertNotEqual(data["fixed_intersection_px"], RETIRED_FIXED_INTERSECTION)
         self.assertNotEqual([float(v) for v in data["offset_reference_px"]],
                             RETIRED_OFFSET_REFERENCE)
+        self.assertNotEqual(LEGACY_FIXED_PROFILE["fixed_intersection_px"],
+                            RETIRED_FIXED_INTERSECTION)
 
     def test_shipped_roi_contains_every_green_pixel_of_the_current_view(self):
         x, y, w, h = shipped_json()["roi"]

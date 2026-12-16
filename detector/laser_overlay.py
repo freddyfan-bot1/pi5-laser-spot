@@ -58,6 +58,9 @@ _C_TRAIL = (255, 170, 60)
 _C_TEXT = (240, 240, 240)
 _C_BANNER = (40, 40, 240)
 _C_PANEL = (18, 18, 18)
+# The active silver-ring reference: bright when locked, dim while acquiring.
+_C_RING = (255, 200, 120)
+_C_RING_ACQ = (120, 120, 120)
 
 # Longest trail actually rendered, independent of what the caller passes in.
 _MAX_TRAIL = 64
@@ -67,9 +70,10 @@ _ARM_DRAW_PX = 90
 _TEXT_X = 10
 _STATUS_Y = 8
 _PANEL_W = 360
-# Height reserved below the findings for the four ASCII lines (diagnostic,
-# geometry, offset `raw/ref/corr`, angle `aref`), drawn 16px apart from y+12.
-_ASCII_BLOCK_H = 76
+# Height reserved below the findings for the five ASCII lines (diagnostic,
+# geometry, offset `raw/ref/corr`, angle `aref`, target reference), drawn 16px
+# apart from y+12.
+_ASCII_BLOCK_H = 92
 
 
 def _fmt(value: Optional[float], digits: int = 1) -> str:
@@ -157,6 +161,56 @@ def reference_line(snapshot: Dict[str, Any]) -> str:
             f"corr={pair(snapshot.get('corrected_offset_px'))} px")
 
 
+def reference_target_line(snapshot: Dict[str, Any]) -> str:
+    """ASCII: where the Mirror A/B target on this frame came from.
+
+    silver_ring frames say whether the ring is locked (LOCK), still being
+    acquired (ACQ n) or absent (NONE, with why), and the current frame's fit.
+    """
+    diagnostics = snapshot.get("diagnostics") or {}
+    mode = diagnostics.get("reference_mode") or "n/a"
+    if mode != "silver_ring":
+        return f"tgt={mode}"
+    reference = diagnostics.get("reference") or {}
+    ring = reference.get("ring")
+    if reference.get("locked") is True:
+        state = "LOCK"
+    elif reference.get("locked") is None and ring:
+        state = "FRAME"   # stateless measurement: no lock applies
+    elif ring:
+        state = f"ACQ {reference.get('lock_run')}"
+    else:
+        why = reference.get("ring_reason") or diagnostics.get("reason")
+        return f"tgt=silver_ring NONE why={why}"
+    centre, axes = ring["centre"], ring["axes"]
+    return (f"tgt=silver_ring {state} c=({centre['x']:.1f},{centre['y']:.1f}) "
+            f"ax={axes[0]:.0f}x{axes[1]:.0f} q={float(ring['quality']):.2f}")
+
+
+def _draw_ring(out: np.ndarray, snapshot: Dict[str, Any]) -> None:
+    """Outline the silver-ring ellipse the target was measured from."""
+    reference = (snapshot.get("diagnostics") or {}).get("reference") or {}
+    ring = reference.get("ring")
+    if not ring:
+        return
+    try:
+        centre = (float(ring["centre"]["x"]), float(ring["centre"]["y"]))
+        axes = (float(ring["axes"][0]) / 2.0, float(ring["axes"][1]) / 2.0)
+        angle = float(ring["angle_deg"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return
+    if not all(np.isfinite(v) for v in centre + axes + (angle,)):
+        return
+    acquiring = reference.get("locked") is False
+    # Fixed-point drawing keeps the sub-pixel centre the target was taken from.
+    shift = 4
+    scale = 1 << shift
+    cv2.ellipse(out, (int(round(centre[0] * scale)), int(round(centre[1] * scale))),
+                (int(round(axes[0] * scale)), int(round(axes[1] * scale))), angle,
+                0, 360, _C_RING_ACQ if acquiring else _C_RING, 1 if acquiring else 2,
+                cv2.LINE_AA, shift)
+
+
 def geometry_line(snapshot: Dict[str, Any]) -> str:
     """ASCII measured numbers, all camera pixels and image-space degrees."""
     offset = snapshot.get("offset_px")
@@ -217,14 +271,18 @@ def draw_overlay(
 
     intersection = snapshot.get("intersection_pixel")
     spot = snapshot.get("spot_pixel")
+    _draw_ring(out, snapshot)
 
     if intersection:
         ix, iy = int(round(intersection["x"])), int(round(intersection["y"]))
         _draw_arms(out, snapshot, (ix, iy))
-        # The measured crossing point of the two crosses.
+        # The measured target: the arms' crossing point, the legacy fixed
+        # centre, or the current frame's silver-ring centre.
         cv2.line(out, (ix - 14, iy), (ix + 14, iy), _C_INTERSECTION, 1, cv2.LINE_AA)
         cv2.line(out, (ix, iy - 14), (ix, iy + 14), _C_INTERSECTION, 1, cv2.LINE_AA)
         cv2.circle(out, (ix, iy), 5, _C_INTERSECTION, 1, cv2.LINE_AA)
+        if (snapshot.get("diagnostics") or {}).get("reference_mode") == "silver_ring":
+            cv2.putText(out, "RING", (ix + 8, iy + 24), _FONT, 0.4, _C_RING, 1, cv2.LINE_AA)
 
     if spot:
         sx, sy = int(round(spot["x"])), int(round(spot["y"]))
@@ -262,6 +320,8 @@ def draw_overlay(
     cv2.putText(out, reference_line(snapshot), (_TEXT_X, y + 44),
                 _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
     cv2.putText(out, angle_reference_line(snapshot), (_TEXT_X, y + 60),
+                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
+    cv2.putText(out, reference_target_line(snapshot), (_TEXT_X, y + 76),
                 _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
 
     # Repeat the banner bottom-right: a cropped screenshot stays unambiguous.

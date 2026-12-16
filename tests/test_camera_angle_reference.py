@@ -344,7 +344,9 @@ class TestArmReferenceAnglesConfig(unittest.TestCase):
     def test_fixed_shipped_profile_uses_nominal_non_adjustable_angles(self):
         data = shipped_json()
         self.assertIs(data["adjustable_crosses"], False)
-        self.assertIsNotNone(data["fixed_intersection_px"])
+        # Formal profile: the target comes from a fixed reference (now the
+        # current frame's silver ring), never from runtime arm fits.
+        self.assertEqual(data["reference_mode"], "silver_ring")
         self.assertEqual([float(v) for v in data["arm_reference_angles_deg"]],
                          [0.0, 45.0, 90.0, 135.0])
 

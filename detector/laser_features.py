@@ -27,15 +27,17 @@ image-space degree.
 """
 from __future__ import annotations
 
+import copy
 import itertools
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional, Tuple
 
 import cv2
 import numpy as np
 
+from laser_config import resolve_reference_mode
 from laser_exposure import ExposureReport, assess_exposure, region_of_interest, to_gray
 
 # The deployed screen contract: upright cross A at 0/90, diagonal cross B at 45/135.
@@ -52,6 +54,14 @@ FEATURE_REASONS: Tuple[str, ...] = (
     "spot_area_out_of_bounds",
     "arms_incomplete",
     "no_intersection",
+    # Silver-ring reference mode: why the current frame has no target.
+    "ring_not_found",      # no bright region large enough to be the ring
+    "ring_partial",        # too little of the ring visible / inside the ROI
+    "ring_implausible",    # axes or axis ratio outside the configured bounds
+    "ring_poor_fit",       # the outer edge is not an ellipse to within tolerance
+    "ring_ambiguous",      # cuts disagree on which ellipse is the outer ring
+    "ring_not_outer",      # the fitted edge is enclosed by more bright target
+    "ring_acquiring",      # ring seen, but not yet for a stable lock run
     # Produced by the service loop, not by measure_features itself.
     "source_lost",
 )
@@ -111,6 +121,9 @@ class FrameFeatures:
     offset_px: Optional[Tuple[float, float]]
     measured: bool
     reason: Optional[str]
+    # Where the target came from, for the reference modes that report it
+    # (silver_ring): source, lock state and the current frame's ring fit.
+    reference: Optional[Dict[str, Any]] = None
 
     def as_dict(self) -> Dict[str, Any]:
         def pt(value: Optional[Tuple[float, float]]) -> Optional[Dict[str, float]]:
@@ -132,6 +145,7 @@ class FrameFeatures:
             "cross_a_error_deg": num(self.cross_a_error_deg),
             "cross_b_error_deg": num(self.cross_b_error_deg),
             "arms": {f"{int(k)}": v.as_dict() for k, v in sorted(self.lines.items())},
+            "reference": copy.deepcopy(self.reference),
         }
 
 
@@ -194,6 +208,12 @@ def _suppress_border(mask: np.ndarray, width: int) -> np.ndarray:
     return out
 
 
+def _seeded_components(labels: np.ndarray, seeds: np.ndarray) -> np.ndarray:
+    """Pixels of every labelled (non-background) component holding a seed."""
+    seeded = np.unique(labels[seeds & (labels > 0)])
+    return np.isin(labels, seeded[seeded > 0])
+
+
 def measure_spot(gray: np.ndarray, exposure: ExposureReport,
                  cfg: Dict[str, Any], color: Optional[np.ndarray] = None,
                  target_local: Optional[Tuple[float, float]] = None
@@ -204,6 +224,7 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
     `gray`/`color`; in green_excess mode it limits which components are unioned.
     """
     mode = cfg.get("spot_color_mode", "luminance")
+    strong = None
     if mode == "green_excess":
         if color is None or color.ndim != 3 or color.shape[2] < 3:
             return None, None, "no_spot"
@@ -212,6 +233,11 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
         r = color[:, :, 2].astype(np.float32)
         score = g - np.maximum(r, b)
         threshold = float(cfg["spot_green_excess_min"])
+        grow = cfg.get("spot_green_grow_min")
+        if grow is not None:
+            # Evidence at the full cut, extent at the grow cut (see below).
+            strong = score >= threshold
+            threshold = float(grow)
         mask = (score >= threshold).astype(np.uint8) * 255
     else:
         # With no spot in the frame, the bright percentile collapses onto the
@@ -235,6 +261,14 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
         # The fixed 米 separators cut the one green return into up to eight
         # petals; only the laser is green, so the spot is every green component.
         blob = labels > 0
+        if strong is not None:
+            # Only grow-cut components holding a full-cut pixel: faint green
+            # with no strong pixel in its component is never a spot. Faint
+            # green CONNECTED to a seeded component (directly, or bridged by
+            # morph_close) is part of that component and is kept in full.
+            blob = _seeded_components(labels, strong & blob)
+            if not blob.any():
+                return None, None, "no_spot"
         if target_local is not None:
             # ...that reaches the calibrated target neighbourhood. The petals
             # meet at the fixed centre, so green that never comes near it is
@@ -261,6 +295,11 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
     # Weight by how far above the selected cut each pixel is. In green-excess
     # mode a neutral gray receiver contributes zero regardless of luminance.
     weights = score[ys, xs].astype(np.float64) - threshold
+    if strong is not None:
+        # Seeded-grow extent: pixels morph_close added below the grow cut are
+        # part of the extent but carry no weight (never a negative one).
+        # Legacy paths are left exactly as they were.
+        weights = np.maximum(weights, 0.0)
     total = float(weights.sum())
     if total <= 0.0:
         return (float(xs.mean()), float(ys.mean())), area, None
@@ -640,11 +679,346 @@ def _cross_error(fits: Dict[float, LineFit], arms: Tuple[float, float]) -> Optio
     return float(sum(errors) / len(errors))
 
 
+# ---------------------------------------------------------------------------
+# Silver-ring reference: the OUTER ring ellipse of the current frame.
+# ---------------------------------------------------------------------------
+# Contour points within this many px of a green-excess pixel are left out of
+# the ring fit. Green is already removed from the bright mask; this also drops
+# the edge pixels a green blob touching the ring would bend, so the laser can
+# only ever *remove* support from the fit, never move it.
+_RING_GREEN_GUARD_PX = 3
+# The ellipse is divided into this many equal eccentric-anomaly sectors
+# (5 deg each); coverage is the fraction with at least one fitted edge point.
+_RING_SECTORS = 72
+# Points sampled on the fitted ellipse to measure how much of it lies in the ROI.
+_RING_ROI_SAMPLES = 360
+# Outer-edge test. The OUTER ring edge is where the bright target ends, so
+# beyond it the image stays darker than the base cut; an inner edge (a
+# receiver face a higher cut isolated) has ring outside it - possibly past a
+# dark groove, so the band reaches well beyond the edge blur. 72 rays from the
+# fit centre (fixed denominator); on each, samples every 1 px from 4 px to
+# max(12, 0.5 * rho) px beyond the fit edge (rho: centre-to-edge ray length).
+# A ray is POSITIVE only if it has at least 9 samples (enforced) and every one
+# of them is inside the ROI, not green, and strictly below the base cut (a
+# sample AT the cut is not dark). Accepted only with at least 36 positive rays
+# of 72: green, off-ROI or bright samples can only remove positives, never add
+# them. Recorded passing fits, every cut, 6-frame sampling, this exact rule
+# (per-contour replay export, min/median/max positive rays): re-aimed
+# 40/46/47 (haze sectors), moved 60/60/61, 00:55Z 54/55/59 (ROI top clips
+# the band); the same fits on the 4..12 px near band alone: 46/48/48, 72, 72.
+# A 0.80-scale face 8 px off-centre with a 15 px dark groove reads 0.
+_RING_EXTERIOR_RAYS = 72
+_RING_EXTERIOR_NEAR_PX = 4.0
+_RING_EXTERIOR_MIN_FAR_PX = 12.0
+_RING_EXTERIOR_FAR_FRACTION = 0.5
+_RING_EXTERIOR_STEP_PX = 1.0
+_RING_EXTERIOR_MIN_SAMPLES = 9         # fewer in-band samples: never positive
+_RING_MIN_DARK_RAYS = 36
+
+
+@dataclass(frozen=True)
+class RingFit:
+    """One frame's outer silver-ring ellipse, and how much it can be believed."""
+    centre: Tuple[float, float]       # processing-frame px
+    axes: Tuple[float, float]         # full axes as fitted; first lies along angle_deg
+    angle_deg: float
+    rms_px: float                     # RMS edge-point distance to the ellipse
+    coverage: float                   # fraction of sectors with edge support
+    in_roi: float                     # fraction of the ellipse inside the ROI
+    support_px: int                   # edge points the fit used
+    threshold: float                  # gray cut the outer edge was taken at
+    quality: float                    # 0..1, see `measure_ring`
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "centre": {"x": round(self.centre[0], 3), "y": round(self.centre[1], 3)},
+            "axes": [round(self.axes[0], 2), round(self.axes[1], 2)],
+            "angle_deg": round(self.angle_deg, 2),
+            "rms_px": round(self.rms_px, 3),
+            "coverage": round(self.coverage, 3),
+            "in_roi": round(self.in_roi, 3),
+            "support_px": int(self.support_px),
+            "threshold": round(self.threshold, 1),
+            "quality": round(self.quality, 3),
+        }
+
+
+def measure_ring(gray: np.ndarray, color: Optional[np.ndarray], exposure: ExposureReport,
+                 origin: Tuple[int, int], cfg: Dict[str, Any]
+                 ) -> Tuple[Optional[RingFit], Optional[str]]:
+    """Fit the outer silver-ring ellipse in one ROI, or say why it cannot be.
+
+    Current-frame pixels only. At each gray cut (`ring_rel_threshold` and each
+    `ring_extra_rel_thresholds`) every external contour large enough to be an
+    admissible ring is fitted and gated: ROI containment and edge coverage,
+    axis bounds and ratio, fit RMS, and the outer-edge test (at least 36 of a
+    fixed 72 rays must be wholly known and below the base cut from 4 px to
+    max(12, 0.5 * rho) px past the edge, `ring_not_outer` otherwise; see
+    `_exterior_dark_rays`). If nothing passes, the base cut's largest-contour
+    reason is returned (`ring_not_found` if it has no eligible contour). Passing fits must be ONE outer ring (`_outer_ring_identity`):
+    the largest defines it; a fit whose centre, axes and sampled boundary are
+    within `ring_max_step_px` of it is the same ring; a fit inside it (to
+    `ring_max_fit_rms_px`) is inner structure and ignored; anything else,
+    across cuts or within one, is `ring_ambiguous`. Of the same-ring fits the
+    lowest-RMS one is returned.
+
+    Accepted green (strong pixels and seeded weak extent) is removed from the
+    bright mask and its 3 px dilation drops contour points: the laser can
+    remove support from the fit, which can still shift a fitted centre
+    slightly, but it cannot add support. `quality` is min(coverage, in_roi)
+    scaled down linearly by RMS toward `ring_max_fit_rms_px`; it is NOT
+    reduced near the coverage, axis or outer-edge gates.
+    """
+    if exposure.bright is None or exposure.dark is None:
+        return None, "ring_not_found"
+    green = None
+    if color is not None and color.ndim == 3 and color.shape[2] >= 3:
+        score = (color[:, :, 1].astype(np.int16)
+                 - np.maximum(color[:, :, 0], color[:, :, 2]).astype(np.int16))
+        green = score >= float(cfg["spot_green_excess_min"])
+        grow = cfg.get("spot_green_grow_min")
+        if grow is not None:
+            # Everything the spot may accept is kept out of the ring, not just
+            # the strong pixels: the same seeded weak extent measure_spot uses
+            # (before its target-neighbourhood filter, so a superset of it).
+            weak = _clean((score >= float(grow)).astype(np.uint8) * 255, cfg)
+            _, labels = cv2.connectedComponents(weak, connectivity=8)
+            green = green | _seeded_components(labels, green)
+    near_green = None
+    if green is not None and green.any():
+        # Invariant across cuts: computed once per frame.
+        size = 2 * _RING_GREEN_GUARD_PX + 1
+        near_green = cv2.dilate(green.astype(np.uint8),
+                                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
+    passing = []
+    base_reason: Optional[str] = None
+    base_level = float(exposure.dark) + float(cfg["ring_rel_threshold"]) * (
+        float(exposure.bright) - float(exposure.dark))
+    rels = [float(cfg["ring_rel_threshold"])] + [
+        float(v) for v in cfg.get("ring_extra_rel_thresholds", ())]
+    for index, rel in enumerate(rels):
+        cut = float(exposure.dark) + rel * (float(exposure.bright) - float(exposure.dark))
+        fits, why = _fit_ring_at_cut(gray, green, near_green, cut, base_level, origin, cfg)
+        if index == 0:
+            base_reason = why
+        passing.extend(fits)
+    if not passing:
+        return None, base_reason
+    return _outer_ring_identity(passing, float(cfg["ring_max_step_px"]),
+                                float(cfg["ring_max_fit_rms_px"]))
+
+
+def _same_ring(a: RingFit, b: RingFit, limit: float) -> bool:
+    """Centre, both (sorted) full axes, AND the sampled boundary within
+    `limit` px of each other. The boundary check carries orientation: equal
+    centres and sorted axes turned 90 deg are not the same ring."""
+    return (math.dist(a.centre, b.centre) <= limit
+            and all(abs(x - y) <= limit for x, y in zip(sorted(a.axes), sorted(b.axes)))
+            and float(np.max(np.abs(_radial_excess(b, a)))) <= limit)
+
+
+def _ellipse_inside(inner: RingFit, outer: RingFit, margin: float) -> bool:
+    """Every sampled point of `inner`'s ellipse lies within `outer`'s, or at
+    most `margin` px (along the ray from `outer`'s centre) outside it."""
+    return bool(np.all(_radial_excess(inner, outer) <= margin))
+
+
+def _radial_excess(inner: RingFit, outer: RingFit) -> np.ndarray:
+    """Signed px by which each sampled point of `inner`'s ellipse lies outside
+    `outer`'s, along the ray from `outer`'s centre (negative = inside)."""
+    s = np.linspace(0.0, 2.0 * math.pi, _RING_ROI_SAMPLES, endpoint=False)
+    t = math.radians(inner.angle_deg)
+    ex = (inner.centre[0] + inner.axes[0] / 2.0 * np.cos(s) * math.cos(t)
+          - inner.axes[1] / 2.0 * np.sin(s) * math.sin(t))
+    ey = (inner.centre[1] + inner.axes[0] / 2.0 * np.cos(s) * math.sin(t)
+          + inner.axes[1] / 2.0 * np.sin(s) * math.cos(t))
+    t = math.radians(outer.angle_deg)
+    dx, dy = ex - outer.centre[0], ey - outer.centre[1]
+    u = dx * math.cos(t) + dy * math.sin(t)
+    v = -dx * math.sin(t) + dy * math.cos(t)
+    r = np.sqrt((u / (outer.axes[0] / 2.0)) ** 2 + (v / (outer.axes[1] / 2.0)) ** 2)
+    return np.hypot(u, v) * (1.0 - 1.0 / np.maximum(r, 1e-9))
+
+
+def _outer_ring_identity(passing: list, limit: float, margin: float
+                         ) -> Tuple[Optional[RingFit], Optional[str]]:
+    """One outer ring from the fits that passed every gate at their own cut.
+
+    The largest fit is the outer-ring candidate: a higher cut can only shrink
+    the bright region. Another fit counts as the same ring if it is within
+    `limit` of it; if it lies inside it (to within `margin`, the edge error
+    a passing fit is already allowed: `ring_max_fit_rms_px`) it is inner
+    structure - a receiver face, or a cut that has entered the shaded ring -
+    and is not used; any other fit is a competing ellipse, and the frame
+    fails closed.
+    """
+    outer = max(passing, key=lambda r: r.axes[0] * r.axes[1])
+    same = [outer]
+    for ring in passing:
+        if ring is outer:
+            continue
+        if _same_ring(outer, ring, limit):
+            same.append(ring)
+        elif not _ellipse_inside(ring, outer, margin):
+            return None, "ring_ambiguous"
+    return min(same, key=lambda r: r.rms_px), None
+
+
+def _fit_ring_at_cut(gray: np.ndarray, green: Optional[np.ndarray],
+                     near_green: Optional[np.ndarray], cut: float, base_level: float,
+                     origin: Tuple[int, int], cfg: Dict[str, Any]
+                     ) -> Tuple[list, Optional[str]]:
+    """One gray cut of `measure_ring`: every external contour large enough to
+    be an admissible ring is fitted and gated. Returns the passing fits (any
+    number - competitors are resolved by `_outer_ring_identity`) and the
+    refusal reason of the LARGEST contour (None if it passed).
+    `green` is removed from the bright mask; contour points on `near_green`
+    (green dilated by the guard) are left out of the fit."""
+    bright = gray > cut
+    if green is not None:
+        bright &= ~green
+    contours, _ = cv2.findContours(bright.astype(np.uint8) * 255,
+                                   cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    min_axis = float(cfg["ring_min_axis_px"])
+    min_coverage = float(cfg["ring_min_coverage"])
+    # The smallest region that could still be an admissible ring: a circle at
+    # the minimum axis, with only the minimum coverage of it visible. Spots,
+    # noise and small blobs never reach the gates.
+    floor = math.pi / 4.0 * min_axis * min_axis * min_coverage
+    sized = sorted((c for c in contours if cv2.contourArea(c) >= floor),
+                   key=cv2.contourArea, reverse=True)
+    if not sized:
+        return [], "ring_not_found"
+    passing, largest_reason = [], None
+    for index, contour in enumerate(sized):
+        fit, why = _gate_contour(contour, gray, green, near_green, cut, base_level,
+                                 origin, cfg)
+        if index == 0:
+            largest_reason = why
+        if fit is not None:
+            passing.append(fit)
+    return passing, largest_reason
+
+
+def _exterior_dark_rays(gray: np.ndarray, green: Optional[np.ndarray],
+                        cx: float, cy: float, axis_u: float, axis_v: float,
+                        angle_deg: float, level: float) -> int:
+    """How many of the 72 rays are POSITIVE dark-exterior evidence: the ray
+    has at least `_RING_EXTERIOR_MIN_SAMPLES` samples from 4 px to
+    max(12, 0.5 * rho) px beyond the fit edge (1 px steps), and every one is
+    inside the image, not green, and strictly below `level`. ROI-local
+    coordinates. Work is bounded: rho <= ring_max_axis_px / 2."""
+    height, width = gray.shape[:2]
+    t = math.radians(angle_deg)
+    s = np.linspace(0.0, 2.0 * math.pi, _RING_EXTERIOR_RAYS, endpoint=False)
+    ex = cx + axis_u / 2.0 * np.cos(s) * math.cos(t) - axis_v / 2.0 * np.sin(s) * math.sin(t)
+    ey = cy + axis_u / 2.0 * np.cos(s) * math.sin(t) + axis_v / 2.0 * np.sin(s) * math.cos(t)
+    rho = np.maximum(np.hypot(ex - cx, ey - cy), 1e-9)
+    ux, uy = (ex - cx) / rho, (ey - cy) / rho
+    far = np.maximum(_RING_EXTERIOR_MIN_FAR_PX, _RING_EXTERIOR_FAR_FRACTION * rho)
+    offsets = np.arange(_RING_EXTERIOR_NEAR_PX, float(far.max()) + 1e-6, _RING_EXTERIOR_STEP_PX)
+    in_band = offsets[:, None] <= far[None, :] + 1e-6
+    x = np.rint(ex[None, :] + offsets[:, None] * ux[None, :]).astype(int)
+    y = np.rint(ey[None, :] + offsets[:, None] * uy[None, :]).astype(int)
+    known = (x >= 0) & (x < width) & (y >= 0) & (y < height)
+    xs, ys = np.clip(x, 0, width - 1), np.clip(y, 0, height - 1)
+    if green is not None:
+        known &= ~green[ys, xs]
+    dark = known & (gray[ys, xs] < level)
+    enough = np.count_nonzero(in_band, axis=0) >= _RING_EXTERIOR_MIN_SAMPLES
+    return int(np.count_nonzero(enough & np.all(dark | ~in_band, axis=0)))
+
+
+def _gate_contour(contour: np.ndarray, gray: np.ndarray, green: Optional[np.ndarray],
+                  near_green: Optional[np.ndarray], cut: float, base_level: float,
+                  origin: Tuple[int, int], cfg: Dict[str, Any]
+                  ) -> Tuple[Optional[RingFit], Optional[str]]:
+    """Ellipse fit of one external contour, and every ring gate on it."""
+    min_axis = float(cfg["ring_min_axis_px"])
+    min_coverage = float(cfg["ring_min_coverage"])
+    points = contour.reshape(-1, 2)
+    height, width = gray.shape[:2]
+    # Where the region is cut by the ROI its contour runs along the ROI edge;
+    # that is the crop, not the ring.
+    keep = ~((points[:, 0] <= 0) | (points[:, 1] <= 0)
+             | (points[:, 0] >= width - 1) | (points[:, 1] >= height - 1))
+    if near_green is not None:
+        keep &= near_green[points[:, 1], points[:, 0]] == 0
+    used = points[keep].astype(np.float64)
+    if used.shape[0] < 5:
+        return None, "ring_partial"
+
+    (cx, cy), (axis_u, axis_v), angle = cv2.fitEllipse(used.astype(np.float32))
+    if not all(math.isfinite(v) for v in (cx, cy, axis_u, axis_v, angle)) \
+            or axis_u <= 0.0 or axis_v <= 0.0:
+        return None, "ring_implausible"
+    theta = math.radians(angle)
+    cos_t, sin_t = math.cos(theta), math.sin(theta)
+    dx, dy = used[:, 0] - cx, used[:, 1] - cy
+    u = dx * cos_t + dy * sin_t
+    v = -dx * sin_t + dy * cos_t
+    nu, nv = u / (axis_u / 2.0), v / (axis_v / 2.0)
+    norm = np.sqrt(nu * nu + nv * nv)
+    # Distance along the ray from the centre: |p| * (1 - 1/r). Close to the
+    # true normal distance for a near-circular ring, and in pixels.
+    dist = np.hypot(u, v) * (1.0 - 1.0 / np.maximum(norm, 1e-9))
+    rms = float(np.sqrt(np.mean(dist * dist)))
+    sectors = np.floor((np.arctan2(nv, nu) + math.pi) / (2.0 * math.pi) * _RING_SECTORS)
+    coverage = float(np.unique(sectors.astype(int) % _RING_SECTORS).size) / _RING_SECTORS
+
+    s = np.linspace(0.0, 2.0 * math.pi, _RING_ROI_SAMPLES, endpoint=False)
+    ex = cx + axis_u / 2.0 * np.cos(s) * cos_t - axis_v / 2.0 * np.sin(s) * sin_t
+    ey = cy + axis_u / 2.0 * np.cos(s) * sin_t + axis_v / 2.0 * np.sin(s) * cos_t
+    in_roi = float(np.mean((ex >= 0) & (ex <= width - 1) & (ey >= 0) & (ey <= height - 1)))
+    centre_inside = 0.0 <= cx <= width - 1 and 0.0 <= cy <= height - 1
+
+    if not centre_inside or coverage < min_coverage or in_roi < min_coverage:
+        return None, "ring_partial"
+    minor, major = sorted((float(axis_u), float(axis_v)))
+    if (minor < min_axis or major > float(cfg["ring_max_axis_px"])
+            or minor / major < float(cfg["ring_min_axis_ratio"])):
+        return None, "ring_implausible"
+    max_rms = float(cfg["ring_max_fit_rms_px"])
+    if rms > max_rms:
+        return None, "ring_poor_fit"
+    if _exterior_dark_rays(gray, green, cx, cy, axis_u, axis_v, angle,
+                           base_level) < _RING_MIN_DARK_RAYS:
+        return None, "ring_not_outer"
+
+    quality = max(0.0, min(1.0, min(coverage, in_roi) * (1.0 - rms / max_rms)))
+    return RingFit(
+        centre=(float(cx) + origin[0], float(cy) + origin[1]),
+        axes=(float(axis_u), float(axis_v)), angle_deg=float(angle),
+        rms_px=rms, coverage=coverage, in_roi=in_roi, support_px=int(used.shape[0]),
+        threshold=cut, quality=quality,
+    ), None
+
+
+def _ring_reference(ring: Optional[RingFit], locked: Optional[bool], lock_run: Optional[int],
+                    ring_reason: Optional[str] = None) -> Dict[str, Any]:
+    """Diagnostics for a silver-ring target. `locked` is None when stateless."""
+    return {
+        "source": "silver_ring",
+        "locked": locked,
+        "lock_run": lock_run,
+        "ring_reason": ring_reason,
+        "ring": None if ring is None else ring.as_dict(),
+    }
+
+
+def _ring_failure(exposure: ExposureReport, reason: str,
+                  locked: Optional[bool] = None, lock_run: Optional[int] = None) -> FrameFeatures:
+    """No usable ring in this frame: no target, so no spot filter and no offset."""
+    return replace(_empty(exposure, reason),
+                   reference=_ring_reference(None, locked, lock_run, reason))
+
+
 def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
               spot_local: Optional[Tuple[float, float]], spot_area: Optional[float],
               spot_reason: Optional[str],
               fits: Dict[float, LineFit],
-              fixed_intersection: Optional[Tuple[float, float]] = None) -> FrameFeatures:
+              fixed_intersection: Optional[Tuple[float, float]] = None,
+              reference: Optional[Dict[str, Any]] = None) -> FrameFeatures:
     """Turn one frame's spot and arms into a result, in full-frame coordinates.
 
     Shared by the stateless measurement and by `FeatureAnalyzer`, so that where
@@ -686,6 +1060,7 @@ def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
         offset_px=offset if reason is None else None,
         measured=reason is None,
         reason=reason,
+        reference=reference,
     )
 
 
@@ -694,6 +1069,18 @@ def _fixed_local(fixed: Optional[Any], origin: Tuple[int, int]) -> Optional[Tupl
     if fixed is None:
         return None
     return float(fixed[0]) - origin[0], float(fixed[1]) - origin[1]
+
+
+def _assemble_on_ring(exposure: ExposureReport, gray: np.ndarray, region: np.ndarray,
+                      origin: Tuple[int, int], ring: RingFit, cfg: Dict[str, Any],
+                      locked: Optional[bool], lock_run: Optional[int]) -> FrameFeatures:
+    """Spot against this frame's ring centre: ROI-local for the green-component
+    neighbourhood filter, processing-frame for the published target/offset."""
+    spot_local, spot_area, spot_reason = measure_spot(
+        gray, exposure, cfg, color=region, target_local=_fixed_local(ring.centre, origin))
+    return _assemble(exposure, origin, spot_local, spot_area, spot_reason, {},
+                     fixed_intersection=ring.centre,
+                     reference=_ring_reference(ring, locked, lock_run))
 
 
 def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameFeatures:
@@ -712,6 +1099,12 @@ def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameF
 
     region, origin = region_of_interest(frame, cfg)
     gray = to_gray(region)
+    if resolve_reference_mode(cfg) == "silver_ring":
+        # Stateless: this frame's ring, no lock run (that is FeatureAnalyzer's).
+        ring, why = measure_ring(gray, region, exposure, origin, cfg)
+        if ring is None:
+            return _ring_failure(exposure, why)
+        return _assemble_on_ring(exposure, gray, region, origin, ring, cfg, None, None)
     fixed = cfg.get("fixed_intersection_px")
     spot_local, spot_area, spot_reason = measure_spot(
         gray, exposure, cfg, color=region, target_local=_fixed_local(fixed, origin))
@@ -846,15 +1239,65 @@ class FeatureAnalyzer:
         self._max_spot_jump_px = float(cfg["arm_history_max_spot_jump_px"])
         self._max_angle_delta_deg = float(cfg["arm_history_max_angle_delta_deg"])
         self._max_residual_px = float(cfg["arm_window_max_residual_px"])
-        # Region shape and ROI origin of the frames currently in the window.
+        # Frame size, region shape and ROI origin of the frames in the window.
         # Masks of different shapes cannot be unioned, and an ROI that has moved
         # means the pixels no longer mean the same thing.
-        self._geometry: Optional[Tuple[Tuple[int, int], Tuple[int, int]]] = None
+        self._geometry: Optional[Tuple[Tuple[int, ...], ...]] = None
+        # Silver-ring lock: the previous frame's ring (for continuity only -
+        # never published) and how many consecutive continuous frames have
+        # been seen, capped at `ring_lock_frames`. Two scalars and one small
+        # record; the target itself is always the current frame's ring.
+        self._ring_lock_frames = int(cfg.get("ring_lock_frames", 1))
+        self._ring_max_step_px = float(cfg.get("ring_max_step_px", 0.0))
+        self._ring_previous: Optional[RingFit] = None
+        self._ring_run = 0
 
     def reset(self) -> None:
         """Drop all temporal evidence. The next frame is measured on its own."""
         self.evidence.clear()
         self._geometry = None
+        self._ring_previous = None
+        self._ring_run = 0
+
+    def _ring_continues(self, ring: RingFit) -> bool:
+        """Same ring as last frame: centre, both axes and the sampled boundary
+        within one step (`_same_ring`)."""
+        previous = self._ring_previous
+        if previous is None:
+            return False
+        return _same_ring(previous, ring, self._ring_max_step_px)
+
+    def _measure_on_ring(self, exposure: ExposureReport, gray: np.ndarray,
+                         region: np.ndarray, origin: Tuple[int, int]) -> FrameFeatures:
+        """Silver-ring target with a bounded reacquisition lock.
+
+        * No usable ring in this frame: lock dropped, explicit ring_* reason.
+        * A ring that does not continue the previous frame's (first sight, or
+          a jump/zoom beyond `ring_max_step_px`) starts a new run; until the
+          run reaches `ring_lock_frames` the frame is `ring_acquiring` and no
+          target is published.
+        * Locked: the target is *this* frame's ring centre, so small drift is
+          followed immediately and nothing older is ever replayed.
+        The spot plays no part in any of it.
+        """
+        self.evidence.clear()
+        ring, why = measure_ring(gray, region, exposure, origin, self._cfg)
+        if ring is None:
+            self._ring_previous = None
+            self._ring_run = 0
+            return _ring_failure(exposure, why, locked=False, lock_run=0)
+        run = self._ring_run + 1 if self._ring_continues(ring) else 1
+        self._ring_run = min(run, self._ring_lock_frames)
+        self._ring_previous = ring
+        locked = self._ring_run >= self._ring_lock_frames
+        features = _assemble_on_ring(exposure, gray, region, origin, ring, self._cfg,
+                                     locked, self._ring_run)
+        if locked:
+            return features
+        # Acquiring: the candidate ring and this frame's spot stay visible as
+        # diagnostics, but there is no target and so no offset.
+        return replace(features, intersection=None, offset_px=None,
+                       measured=False, reason="ring_acquiring")
 
     def measure_source_lost(self) -> FrameFeatures:
         """The source stalled: report exactly that, and keep no arms from before it."""
@@ -876,10 +1319,19 @@ class FeatureAnalyzer:
 
         region, origin = region_of_interest(frame, cfg)
         gray = to_gray(region)
-        geometry = (tuple(gray.shape[:2]), tuple(origin))
+        # Full processing-frame size too: a resolution change can leave the
+        # ROI crop shape and origin identical while the pixels mean otherwise.
+        geometry = (tuple(frame.shape[:2]), tuple(gray.shape[:2]), tuple(origin))
         if self._geometry != geometry:
             self.evidence.clear()
+            # A ring seen through a different region is a new acquisition,
+            # even at the same apparent centre.
+            self._ring_previous = None
+            self._ring_run = 0
             self._geometry = geometry
+
+        if resolve_reference_mode(cfg) == "silver_ring":
+            return self._measure_on_ring(exposure, gray, region, origin)
 
         fixed = cfg.get("fixed_intersection_px")
         spot_local, spot_area, spot_reason = measure_spot(

@@ -144,8 +144,9 @@ be satisfied on this rig.
 corrected = raw (spot − intersection) − offset_reference_px
 ```
 
-* Shipped value: `[0.308, -1.703]`, the component-wise median of the
-  current fixed-米 view below. Default: `[0.0, 0.0]`, meaning no reference.
+* Shipped value: `[0.0, 0.0]` — the shipped `silver_ring` target is defined as
+  the ring centre itself (see below). The legacy fixed-米 profile's measured
+  value is `[0.308, -1.703]`. Default: `[0.0, 0.0]`, meaning no reference.
 * `offset_tolerance_px` stays **6.0**. The reference is the fix; widening the
   tolerance to absorb a known constant bias would be the dishonest one.
 * **How to obtain it:** take the *median* raw offset over frames the rig is
@@ -157,12 +158,138 @@ corrected = raw (spot − intersection) − offset_reference_px
   it must be **re-measured** from fresh known-aligned frames. There is no code
   path that detects that for you.
 
-### Current fixed-米 calibration (camera re-aimed 2026-12-16)
+### Target reference modes (`reference_mode`)
 
-The shipped profile is the formal fixed-米 receiver: `spot_color_mode` =
-`green_excess` (G − max(R, B) ≥ 40, so the large matte-gray receiver can never
-be selected as the spot by luminance), `fixed_intersection_px` set, and
-`adjustable_crosses` = `false`, so the only findings are mirror A / mirror B.
+| mode | Mirror A/B target (`intersection_pixel`, legacy name) |
+| --- | --- |
+| `generic_arms` | per-frame Hough/TLS intersection of the four arms |
+| `fixed_intersection` | legacy calibrated `fixed_intersection_px` |
+| `silver_ring` (**shipped**) | centre of the OUTER silver-ring ellipse, measured from each current frame |
+
+`null` infers the pre-mode behaviour (`fixed_intersection` if a fixed point is
+set, else `generic_arms`). `silver_ring` requires `green_excess` and a null
+`fixed_intersection_px`.
+
+**Silver ring.** Three gray cuts per frame, `dark + r × (bright − dark)` for
+r = `ring_rel_threshold` (0.24) and each of `ring_extra_rel_thresholds`
+(shipped `[0.30, 0.36]`). At each cut, accepted green is removed from the
+bright mask (see *Green and the ring* below), and EVERY external contour at
+least as large as the smallest admissible ring (a circle at
+`ring_min_axis_px` × `ring_min_coverage`) is fitted with `cv2.fitEllipse`,
+with contour points on the ROI edge or within 3 px of removed green left out.
+Every such contour runs the same gates (all fail closed with an explicit
+reason): centre in ROI / edge coverage / in-ROI fraction ≥
+`ring_min_coverage` (`ring_partial`), axes within [`ring_min_axis_px`,
+`ring_max_axis_px`] and ratio ≥ `ring_min_axis_ratio` (`ring_implausible`),
+RMS ≤ `ring_max_fit_rms_px` (`ring_poor_fit`), and the outer-edge test
+(`ring_not_outer`). That test casts 72 rays from the fit centre through the
+fitted edge and samples each every 1 px from 4 px (past the edge blur) to
+max(12, 0.5 × ρ) px beyond the edge, ρ being that ray's centre-to-edge length
+(so 9 to ~77 samples per ray; a ray with fewer than 9 is never positive). A ray is
+positive dark-exterior evidence only if EVERY one of its samples is inside the
+ROI, not green, and strictly below the BASE (0.24) cut; a sample equal to the
+cut is not dark. The fit is accepted only with at least 36 positive rays out
+of the fixed 72. Green, off-ROI and bright samples can only remove positive
+rays, never add them, so too little evidence fails closed. An outer ring is
+where the bright target ends. A receiver face that a higher cut isolates has
+ring outside it: right against it, or past a dark groove, within the far band.
+Recorded passing fits read at least 40 positive rays (re-aimed: the haze
+sectors take the rest), 60 (moved) and 54 (00:55Z: the ROI top clips some
+bands); the near band alone (4–12 px) read 46 / 72 / 72. A 0.80-scale face
+8 px off-centre with a 15 px dark groove reads 0 (the near band alone read 72).
+The base reason starts as `ring_not_found`, which is kept if the 0.24 cut
+has no contour of admissible size; otherwise it is the reason of that cut's
+largest contour. It is reported if nothing passes at any cut.
+
+*One outer ring.* All passing fits, from all cuts and all contours, must be
+one ring. The largest defines it. Another fit is the same ring if its centre,
+each axis and its sampled boundary are within `ring_max_step_px` (3 px) of it
+(the boundary check carries orientation); a fit inside it (to within
+`ring_max_fit_rms_px`, 2.5 px) is inner structure — a face, or a cut that has
+entered the shaded ring — and is not used; any other fit (a competing ellipse
+at another cut OR at the same cut) fails the frame closed as
+`ring_ambiguous`. Of the same-ring fits the lowest-RMS one is the target. Why
+several cuts: in the re-aimed IMX708 Wide view
+(`/tmp/pi5-current-webrtc-calibration/imx708-reaimed/cam.mp4`) haze on the
+monitor glass reads gray 61–70 and touches the ring, so at 0.24 (gray 60)
+ring + haze are one contour (99/99 `ring_implausible`); the 00:55Z view enters
+its shaded ring above ~0.34, so no single cut serves every view. If the true
+outer ring is hidden (merged with haze at 0.24 and below the higher cuts), a
+face the higher cuts isolate is refused when its ring shows within the far
+band in more than 36 of the 72 rays; then the frame fails closed. Limits of
+that evidence: a face whose enclosing ring lies beyond 0.5 × ρ in at least 36
+directions (a face smaller than ~0.67 of its ring), or whose ring is no
+brighter than the base cut there, is not distinguishable from an outer ring
+by these pixels. If, in such a case, the true outer ring also passes, the
+face is inner structure and ignored; if it does not, the face could be taken.
+The tests cover the 0.80-scale, 8 px, 15 px-groove case, not every geometry.
+
+*Lock.* The production `FeatureAnalyzer` needs `ring_lock_frames` (3)
+consecutive rings that move ≤ `ring_max_step_px` (3 px: centre, each axis
+and the sampled boundary, the same rule as *One outer ring*) before publishing a target (`ring_acquiring` until then). A missing or
+implausible ring, an exposure/source loss, a reset, or any change of the
+full processing-frame size, the ROI region shape or its origin drops the lock
+(restarting acquisition even at an unchanged apparent centre); a jump restarts acquisition; the target
+is always the current frame's ring — nothing older is replayed. In
+`silver_ring` mode `ring_max_step_px` must be below `offset_tolerance_px`
+(legacy modes are not constrained by it); that bounds one absorbed step, it
+does not stop a step from flipping a finding whose offset already sits near
+the tolerance edge. Confidence = 0.95 × ring quality.
+
+**Washed-out spot (`spot_green_grow_min`).** Default null = off: extent and
+evidence are both `spot_green_excess_min` (40), exactly as before. Shipped
+25: the spot's extent is the cleaned (`morph_open`/`morph_close`) mask of
+green excess ≥ 25, keeping only connected components that contain at least
+one *raw* pixel ≥ 40 (the seed), then only components reaching within
+`fixed_spot_neighbourhood_radius_px` of the ring centre. A component with no
+≥ 40 pixel is never used; faint green connected to a seeded component
+(directly, or bridged by `morph_close`) is part of it, in full. Centroid
+weight per pixel = max(excess − 25, 0), so pixels `morph_close` added below
+25 count toward the area but carry no weight. Reason: on the re-aimed view
+the return on the overexposed face peaks at excess 43–48; at 40 plus
+`morph_open` only 0–8 px survive.
+
+**Green and the ring.** The ring's green mask is every raw pixel ≥ 40, plus
+(with the grow cut) every seeded ≥ 25 component — a superset of any spot
+extent the spot measurement can accept. It is removed from the bright mask at
+every cut, its 3 px dilation (computed once per frame) drops nearby contour
+points, and a ray with any green sample is not positive in the outer-edge
+test (the 72-ray denominator does not shrink). So green never ADDS support to
+the ring or positive exterior evidence; removing support can still shift a
+fitted centre slightly (tests bound it at ≤ 0.3 px for returns on and near
+the edge), and green also enters the exposure percentiles that set the cuts.
+
+`diagnostics.reference_mode` / `diagnostics.reference` (source, lock, ring
+fit) are published; the v2 top-level contract is unchanged.
+
+Recording replays, shipped config, `bin/offline_smoke.py --sample-fps 5`
+(every 6th frame); detector decisions without ground truth, camera pixels
+only, not a physical calibration:
+
+| clip | measured | not measured | cut used (gray) | target x × y (px) |
+| --- | --- | --- | --- | --- |
+| 00:55Z (`cam-20261216T005551Z.mp4`) | 198/200 | 2 `ring_acquiring` | 0.24 on all (55.7/55.9) | 293.966–293.994 × 274.849–274.883 |
+| moved (`pi5-dynamic-ring-current-view.mp4`) | 96/98 | 2 `ring_acquiring` | 0.24 on 94 (61.2), 0.30 on 4 (76.5) | 348.007–348.095 × 361.577–361.614 |
+| re-aimed (`imx708-reaimed/cam.mp4`) | 83/99 | 2 `ring_acquiring`, 9 `spot_area_out_of_bounds`, 5 `no_spot` | 0.36 on all (90.0/90.4) | 326.276–326.325 × 350.225–350.294 |
+
+All three lock from sample 2 and never drop the lock afterwards; findings are
+only mirror A / mirror B. 00:55Z, all 1197 frames stateless: 0 ring failures,
+centre range 0.031 × 0.041 px, axes ≈ 250.7 × 265.7, RMS 0.785–0.805 px,
+quality ≈ 0.68. Its 65 aligned samples read a median (−4.2, −1.4) px against
+the ring centre — the ring centre sits ~4.5 px right of the 米 centre in that
+view. Versus `spot_green_grow_min` null on the same code and samples, the
+moved view's spot centroid moves by a median 6.13 px (p95 8.50) and 20 of its
+decisions change, mostly by dropping mirror B as the y offset shrinks; 53
+shipped moved-view samples have an offset component within 1.5 px of the
+6 px tolerance. No ground truth exists to say which centroid is correct.
+
+### Legacy fixed-米 calibration (camera re-aimed 2026-12-16)
+
+The legacy `fixed_intersection` profile is the formal fixed-米 receiver:
+`spot_color_mode` = `green_excess` (G − max(R, B) ≥ 40, so the large
+matte-gray receiver can never be selected as the spot by luminance),
+`fixed_intersection_px` set, and `adjustable_crosses` = `false`, so the only
+findings are mirror A / mirror B. It is no longer the shipped profile.
 
 Evidence: `/cam` recorded over RTSP/TCP,
 `/tmp/pi5-current-webrtc-calibration/cam-20261216T005551Z.mp4`
@@ -216,9 +343,10 @@ These are still camera pixels and camera angles of one camera position:
 `CAMERA-REFERENCE PX ONLY`.
 
 > These values belong to a retired runtime-arm analysis of the **8 mm catcher**.
-> The active fixed-米 profile instead ships `fixed_intersection_px =
+> The legacy fixed-米 profile instead uses `fixed_intersection_px =
 > [289.51, 274.793]`, `offset_reference_px = [0.308, -1.703]`, nominal arm
-> references, and `adjustable_crosses = false`.
+> references, and `adjustable_crosses = false`; the shipped profile is now
+> `silver_ring` with `offset_reference_px = [0.0, 0.0]`.
 
 ## Historical camera-space arm angle analysis
 
@@ -256,7 +384,7 @@ cross error         = mean of its two arms' corrected errors
 
 * The values `[16.081, 39.240, 90.579, 134.274]` are historical measurements
   from the retired runtime-arm analysis above; they are **not shipped**.
-* The active fixed-米 profile ships `[0.0, 45.0, 90.0, 135.0]`, the nominal
+* The shipped `silver_ring` profile (like the legacy fixed-米 one) ships `[0.0, 45.0, 90.0, 135.0]`, the nominal
   identity, because `adjustable_crosses = false` and operators are asked to
   adjust only mirror A / mirror B.
 * `angle_tolerance_deg` **stays 2.5** and the confidence formula is unchanged.

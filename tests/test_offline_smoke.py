@@ -380,6 +380,7 @@ class TestEndToEnd(unittest.TestCase):
             data = json.load(handle)
         data["spot_color_mode"] = "luminance"
         data["fixed_intersection_px"] = None
+        data["reference_mode"] = "generic_arms"
         data["adjustable_crosses"] = True
         with open(generic_config, "w", encoding="utf-8") as handle:
             json.dump(data, handle)

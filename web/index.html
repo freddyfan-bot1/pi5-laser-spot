@@ -52,8 +52,8 @@ const BLOB_RADIUS_PX = num('blobR', TARGET_GLOW_DIAMETER_MM * PX_PER_MM / 2);
 const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.98);
 const RECEIVER_RADIUS_PX = num('receiverR', BLOB_RADIUS_PX * 3);
 const RING_SOURCE = Object.freeze({ w: 204, h: 198, cx: 102, cy: 99, outerR: 96, innerR: 74 });
-const RECEIVER_FACE_COLOR = '#a4a8a5';
-const BLOB_CORE = '#7dff77';
+const RECEIVER_FACE_COLOR = '#3a3c3b';
+const BLOB_CORE = '#10ff20';
 const CROSS_A_COLOR = RECEIVER_FACE_COLOR;
 const CROSS_B_COLOR = RECEIVER_FACE_COLOR;
 const CROSS_A_WIDTH_PX = num('crossAW', 6);
@@ -92,9 +92,9 @@ let lastDraw = t0 - RENDER_INTERVAL_MS;
 function drawReceiverDisc(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, RECEIVER_RADIUS_PX);
   g.addColorStop(0, RECEIVER_FACE_COLOR);
-  g.addColorStop(0.82, '#a0a4a1');
-  g.addColorStop(0.95, '#949996');
-  g.addColorStop(1, '#7d8380');
+  g.addColorStop(0.82, '#383a39');
+  g.addColorStop(0.95, '#323533');
+  g.addColorStop(1, '#2c2f2d');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(cx, cy, RECEIVER_RADIUS_PX, 0, Math.PI * 2);
@@ -125,9 +125,9 @@ function drawSilverRing(cx, cy) {
 function drawCatcherBlob(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
   g.addColorStop(0, BLOB_CORE);
-  g.addColorStop(0.30, 'rgba(92,255,91,0.96)');
-  g.addColorStop(0.68, 'rgba(48,238,69,0.82)');
-  g.addColorStop(0.90, 'rgba(30,205,57,0.35)');
+  g.addColorStop(0.30, 'rgba(14,255,30,0.96)');
+  g.addColorStop(0.68, 'rgba(10,236,26,0.82)');
+  g.addColorStop(0.90, 'rgba(6,200,20,0.35)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.save();
   ctx.filter = 'blur(0.8px)';

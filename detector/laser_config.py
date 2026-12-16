@@ -39,6 +39,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # excess so its large matte-gray receiver cannot become the laser spot.
     "spot_color_mode": "luminance",
     "spot_green_excess_min": 40.0,
+    # Optional lower green-excess cut the spot's EXTENT is measured at. A
+    # component of the cleaned >= grow mask counts only if it holds at least
+    # one >= spot_green_excess_min pixel: a faint-only component is never a
+    # spot, but faint green connected to a seeded one is part of it. Centroid
+    # weights are max(excess - grow, 0). The ring excludes the same seeded
+    # extent, so no accepted green pixel can reach the ring fit.
+    # null = off (legacy: extent and evidence both at spot_green_excess_min).
+    # Re-aimed IMX708 Wide view (imx708-reaimed/cam.mp4): the return on the
+    # overexposed face peaks at excess 43-48; at 40 + morph_open only 0-8 px
+    # survive, at 25 ~180-200 px (the visible ~40 px eight-petal return).
+    "spot_green_grow_min": None,
     # Dark mask level = background - dark_rel_threshold * (background - dark_pct).
     "dark_rel_threshold": 0.45,
     # bright_pct - dark_pct below this means there is nothing to measure.
@@ -227,6 +238,74 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # reaches close to it (2026-12-16 /cam recording: nearest pixel of every
     # component <= 12 px, farthest <= 55 px; catcher ring radius ~125 px).
     "fixed_spot_neighbourhood_radius_px": 60.0,
+
+    # ---- Mirror A/B target reference ----
+    # Where the target the spot offset is measured against comes from:
+    #   "generic_arms"        per-frame Hough/TLS intersection of the four arms
+    #   "fixed_intersection"  the legacy calibrated `fixed_intersection_px`
+    #   "silver_ring"         the centre of the visible OUTER silver-ring
+    #                         ellipse, measured from each current frame
+    # null infers the pre-mode behaviour (fixed_intersection when a fixed point
+    # is configured, generic_arms otherwise) so older config files keep their
+    # meaning. `load_config` always resolves it to one explicit mode.
+    "reference_mode": None,
+    # Silver-ring gates. Derived from the 2026-12-16 /cam recording
+    # (/tmp/pi5-current-webrtc-calibration/cam-20261216T005551Z.mp4, shipped ROI):
+    # ROI p1 dark level 4, p99.9 bright 234-235. Every cut between gray 35 and
+    # 75 fits the outer ring to within 0.4 px of the same centre with RMS
+    # <= 1.0 px; at 90+ the cut enters the shaded ring and RMS jumps to 6.9+.
+    #   cut = dark + ring_rel_threshold * (bright - dark)
+    # 0.24 reproduces the evidence script's gray 60, mid-band. It is anchored
+    # on the dark percentile, not the median: the ring is ~40% of the ROI, so
+    # a modest zoom would put the median on the ring itself.
+    "ring_rel_threshold": 0.24,
+    # Further, higher cuts tried with the SAME gates when glass haze touches
+    # the ring. Fits that pass every gate must be one outer ring: the largest
+    # defines it, fits within ring_max_step_px of it are the same ring (lowest
+    # RMS of those is used), fits inside it (to ring_max_fit_rms_px) are inner
+    # structure and ignored, anything else -> ring_ambiguous. If no cut
+    # passes, the base cut's refusal reason is reported.
+    # Re-aimed IMX708 Wide clip (imx708-reaimed/cam.mp4, dark 0 / bright 250):
+    # haze above-left of the catcher reads gray 61-70 and merges with the ring
+    # at 0.24 (99/99 ring_implausible). Per-cut sweep, 6-frame sampling:
+    #   re-aimed view: 0.24-0.25 refused, 0.26-0.27 haze-biased, 0.28-0.39 clean
+    #   moved view:    0.24-0.56 clean (centre moves <= 0.15 px)
+    #   00:55Z view:   0.24-0.32 clean, 0.34+ enters the shaded ring (RMS 1-2.5+)
+    # No single cut has more than ~0.02 of margin on all three. Final shipped
+    # replays (5 fps sampling): 00:55Z uses 0.24 on 200/200 fits, the moved
+    # view 0.24 on 94 and 0.30 on 4 (centres within 0.1 px), re-aimed 0.36 on
+    # 99/99.
+    "ring_extra_rel_thresholds": [0.30, 0.36],
+    # Plausible full-axis bounds, processing px. Three recorded views, in-ROI fits:
+    #   2026-12-16 00:55Z clip (39.9 s): 250.41-250.56 x 265.52-265.62
+    #   /tmp/pi5-dynamic-ring-current-view.mp4 (19.6 s, camera moved):
+    #     177.17-177.26 x 189.69-189.84 (independent full-frame fit 177.46 x 189.49)
+    #   imx708-reaimed/cam.mp4 (19.8 s, re-aimed): 161.52-170.90 (min/max axis)
+    # 140 sits ~13% below the smallest minor axis seen (161.52); 320 sits ~20%
+    # above the largest major axis (265.62). The shipped ROI is 470 x 360, so
+    # a 320 px ring still fits inside it. The former 180 floor refused every
+    # moved-view sample (98/98 ring_implausible).
+    "ring_min_axis_px": 140.0,
+    "ring_max_axis_px": 320.0,
+    # minor/major. Recorded 0.943. 0.80 is ~37 deg of tilt, past which the
+    # projected ellipse centre drifts materially from the circle centre.
+    "ring_min_axis_ratio": 0.80,
+    # Fraction of 5-degree sectors around the fit with outer-edge support, and
+    # fraction of the fitted ellipse inside the ROI. Recorded: 1.0 / 1.0.
+    # 0.80 still measures a ring clipped by up to a fifth, refuses half-rings.
+    "ring_min_coverage": 0.80,
+    # RMS edge-to-ellipse distance, px. Recorded 0.80-0.84; a fit that has
+    # walked into the shaded ring or a non-elliptical blob reads 6.9+.
+    "ring_max_fit_rms_px": 2.5,
+    # Consecutive continuous analysed frames before a new ring is trusted
+    # (3 = 0.6 s at analysis_fps 5), and the largest per-frame change of centre
+    # or either axis that still counts as the same ring. Recorded frame-to-frame
+    # jitter is < 0.05 px. In silver_ring mode it must stay below
+    # offset_tolerance_px, so one absorbed step is smaller than the whole
+    # tolerance band. That does NOT stop a step from flipping a finding when the
+    # offset already sits near the tolerance edge; it only bounds the step.
+    "ring_lock_frames": 3,
+    "ring_max_step_px": 3.0,
     "rtsp_transport": "tcp",
     "encoder": "libx264",
     "bitrate": "800k",
@@ -241,7 +320,7 @@ _INT_KEYS = (
     "min_spot_contrast", "min_dark_contrast",
     "overlay_font_size_main", "overlay_font_size_detail",
     "stale_ms", "output_width", "output_height", "output_fps", "analysis_fps",
-    "trajectory_len", "jpeg_quality", "log_every",
+    "trajectory_len", "jpeg_quality", "log_every", "ring_lock_frames",
 )
 
 _FLOAT_KEYS = (
@@ -253,7 +332,24 @@ _FLOAT_KEYS = (
     "arm_window_max_residual_px",
     "arm_history_max_spot_jump_px", "arm_history_max_angle_delta_deg",
     "min_alignment_confidence", "fixed_spot_neighbourhood_radius_px",
+    "ring_rel_threshold", "ring_min_axis_px", "ring_max_axis_px", "ring_min_axis_ratio",
+    "ring_min_coverage", "ring_max_fit_rms_px", "ring_max_step_px",
 )
+
+REFERENCE_MODES = ("generic_arms", "fixed_intersection", "silver_ring")
+
+
+def resolve_reference_mode(cfg: Dict[str, Any]) -> str:
+    """The explicit target reference mode of a config.
+
+    `load_config` has already resolved it; this also copes with a hand-built
+    cfg dict in a test, inferring the pre-mode behaviour from the fixed point.
+    """
+    mode = cfg.get("reference_mode") if hasattr(cfg, "get") else None
+    if mode is None:
+        fixed = cfg.get("fixed_intersection_px") if hasattr(cfg, "get") else None
+        return "fixed_intersection" if fixed is not None else "generic_arms"
+    return str(mode)
 
 # The nominal arm slots `arm_reference_angles_deg` is indexed by. Kept local so
 # config validation does not import the OpenCV-dependent feature module.
@@ -284,6 +380,14 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"{key} must be within (0,1) - it is a relative fraction")
     if not 0.0 < cfg["spot_green_excess_min"] <= 255.0:
         raise ValueError("spot_green_excess_min must be within (0,255]")
+    grow = cfg["spot_green_grow_min"]
+    if grow is not None:
+        if isinstance(grow, bool) or not isinstance(grow, (int, float)):
+            raise ValueError("spot_green_grow_min must be null or a number")
+        grow = float(grow)
+        if not (math.isfinite(grow) and 0.0 < grow < cfg["spot_green_excess_min"]):
+            raise ValueError("spot_green_grow_min must be within (0, spot_green_excess_min)")
+        cfg["spot_green_grow_min"] = grow
     if not 0.0 < cfg["overexposed_saturated_fraction"] < 1.0:
         raise ValueError("overexposed_saturated_fraction must be within (0,1)")
     for key in ("min_dynamic_range", "underexposed_bright_max", "overexposed_background_min"):
@@ -460,6 +564,62 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
     radius = cfg["fixed_spot_neighbourhood_radius_px"]
     if not (math.isfinite(radius) and radius > 0.0):
         raise ValueError("fixed_spot_neighbourhood_radius_px must be finite and > 0")
+
+    # ---- target reference mode ----
+    mode = cfg["reference_mode"]
+    if mode is not None and (not isinstance(mode, str) or mode not in REFERENCE_MODES):
+        raise ValueError(f"reference_mode must be null or one of {list(REFERENCE_MODES)}")
+    mode = resolve_reference_mode(cfg)
+    has_fixed = cfg["fixed_intersection_px"] is not None
+    if mode == "fixed_intersection" and not has_fixed:
+        raise ValueError("reference_mode fixed_intersection requires fixed_intersection_px")
+    if mode != "fixed_intersection" and has_fixed:
+        # A configured point the selected mode ignores is a mistake waiting to
+        # be read as the active target.
+        raise ValueError(f"fixed_intersection_px must be null with reference_mode {mode}")
+    if mode == "silver_ring" and cfg["spot_color_mode"] != "green_excess":
+        # Without the green score the laser cannot be masked out of the ring
+        # fit, and the spot could then move the very target it is measured to.
+        raise ValueError("reference_mode silver_ring requires spot_color_mode green_excess")
+    cfg["reference_mode"] = mode
+
+    for key in ("ring_rel_threshold", "ring_min_axis_px", "ring_max_axis_px",
+                "ring_min_axis_ratio", "ring_min_coverage", "ring_max_fit_rms_px",
+                "ring_max_step_px"):
+        if not math.isfinite(cfg[key]):
+            raise ValueError(f"{key} must be finite")
+    if not 0.0 < cfg["ring_rel_threshold"] < 1.0:
+        raise ValueError("ring_rel_threshold must be within (0,1) - it is a relative fraction")
+    extra = cfg["ring_extra_rel_thresholds"]
+    if not isinstance(extra, list) or len(extra) > 4:
+        # Bounded: every cut is a full contour + ellipse fit per analysed frame.
+        raise ValueError("ring_extra_rel_thresholds must be a list of at most 4 numbers")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in extra):
+        raise ValueError("ring_extra_rel_thresholds components must be numbers")
+    extra = [float(v) for v in extra]
+    previous = cfg["ring_rel_threshold"]
+    for value in extra:
+        if not (math.isfinite(value) and previous < value < 1.0):
+            raise ValueError("ring_extra_rel_thresholds must be finite, strictly ascending, "
+                             "above ring_rel_threshold and below 1")
+        previous = value
+    cfg["ring_extra_rel_thresholds"] = extra
+    if not 0.0 < cfg["ring_min_axis_px"] < cfg["ring_max_axis_px"]:
+        raise ValueError("require 0 < ring_min_axis_px < ring_max_axis_px")
+    if not 0.0 < cfg["ring_min_axis_ratio"] <= 1.0:
+        raise ValueError("ring_min_axis_ratio must be within (0,1]")
+    if not 0.0 < cfg["ring_min_coverage"] <= 1.0:
+        raise ValueError("ring_min_coverage must be within (0,1]")
+    if cfg["ring_max_fit_rms_px"] <= 0.0:
+        raise ValueError("ring_max_fit_rms_px must be > 0")
+    if not 1 <= cfg["ring_lock_frames"] <= 10:
+        # Bounded: at analysis_fps 5, 10 frames is already 2 s without a target.
+        raise ValueError("ring_lock_frames must be within 1..10")
+    if cfg["ring_max_step_px"] <= 0.0:
+        raise ValueError("ring_max_step_px must be > 0")
+    if mode == "silver_ring" and not cfg["ring_max_step_px"] < cfg["offset_tolerance_px"]:
+        # Only the ring lock uses the step; legacy modes keep their tolerances.
+        raise ValueError("ring_max_step_px must be below offset_tolerance_px in silver_ring mode")
 
     if cfg["rtsp_transport"] not in ("tcp", "udp"):
         raise ValueError("rtsp_transport must be tcp or udp")

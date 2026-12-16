@@ -103,16 +103,82 @@ test('blob centre follows the mirror factors, crosses stay centred on the stage'
 });
 
 test('catcher blob uses the screenshot fluorescent green instead of a yellow core', () => {
-  assert.match(html, /const BLOB_CORE = '#7dff77';/i,
-    'the centre must use the softer fluorescent green seen in the formal screenshot');
-  for (const stop of [
-    "g.addColorStop(0.30, 'rgba(92,255,91,0.96)')",
-    "g.addColorStop(0.68, 'rgba(48,238,69,0.82)')",
-    "g.addColorStop(0.90, 'rgba(30,205,57,0.35)')",
-    "g.addColorStop(1, 'rgba(0,0,0,0)')",
-  ]) {
-    assert.ok(html.includes(stop), `missing fluorescent green halo stop: ${stop}`);
+  // Exact chroma is guarded by the display-palette headroom test above.
+  assert.match(html, /const BLOB_CORE = '#[0-9a-f]{6}';/i,
+    'the centre must be one explicit fluorescent green core colour');
+  assert.match(html, /g\.addColorStop\(0, BLOB_CORE\);/);
+  assert.ok(html.includes("g.addColorStop(1, 'rgba(0,0,0,0)')"),
+    'the fluorescent halo must still fade out to transparent');
+});
+
+// Live IMX708 evidence: with the light receiver the centre crop clipped
+// (saturation 0.91) and raw green excess fell to 26 < the detector seed 40.
+// The page palette must leave exposure and chroma headroom for the camera.
+const DETECTOR_GREEN_SEED = 40;
+function parseCssColor(literal) {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(literal);
+  if (hex) return { r: parseInt(hex[1], 16), g: parseInt(hex[2], 16), b: parseInt(hex[3], 16), a: 1 };
+  const rgba = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(literal.replace(/\s+/g, ''));
+  assert.ok(rgba, `unparseable palette colour ${literal}`);
+  return { r: +rgba[1], g: +rgba[2], b: +rgba[3], a: +rgba[4] };
+}
+function paletteOf(fnName) {
+  const start = html.indexOf(`function ${fnName}(`);
+  assert.ok(start >= 0, `missing ${fnName}`);
+  const body = html.slice(start, html.indexOf('\n}\n', start));
+  const consts = {};
+  for (const m of html.matchAll(/const (RECEIVER_FACE_COLOR|BLOB_CORE) = '([^']+)';/g)) consts[m[1]] = m[2];
+  const stops = [...body.matchAll(/addColorStop\(\s*([\d.]+)\s*,\s*(?:'([^']+)'|(\w+))\s*\)/g)]
+    .map((m) => ({ at: Number(m[1]), literal: m[2] ?? consts[m[3]] }));
+  assert.ok(stops.length >= 3, `${fnName} must keep a radial gradient`);
+  return stops.map((s) => ({ ...s, ...parseCssColor(s.literal) }));
+}
+const luma601 = ({ r, g, b }) => 0.299 * r + 0.587 * g + 0.114 * b;
+const greenExcess = ({ r, g, b }) => g - Math.max(r, b);
+const over = (top, base) => ({
+  r: top.a * top.r + (1 - top.a) * base.r,
+  g: top.a * top.g + (1 - top.a) * base.g,
+  b: top.a * top.b + (1 - top.a) * base.b,
+});
+
+// Second live IMX708 pass (first palette, receiver luma ~71-91): centre
+// saturation still ~0.48 and raw G-max(R,B) only 27-40, so the receiver must
+// sit near luma 60 and the green must be nearly pure. Source-RGB proxy only;
+// it does not prove live camera acceptance.
+const RECEIVER_LUMA_MAX = 62;
+const RECEIVER_LUMA_MIN = 40;
+const GREEN_CHROMA_RATIO_MAX = 0.15;
+test('display palette keeps the receiver dark-neutral and the green return chromatically separated', () => {
+  const problems = [];
+  const receiver = paletteOf('drawReceiverDisc');
+  for (const c of receiver) {
+    const y = luma601(c);
+    const spread = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+    if (y > RECEIVER_LUMA_MAX) problems.push(`receiver stop ${c.at} ${c.literal} luma ${y.toFixed(1)} > ${RECEIVER_LUMA_MAX} (too bright, IMX708 headroom)`);
+    if (y < RECEIVER_LUMA_MIN) problems.push(`receiver stop ${c.at} ${c.literal} luma ${y.toFixed(1)} < ${RECEIVER_LUMA_MIN} (no longer a visible gray)`);
+    if (spread > 8) problems.push(`receiver stop ${c.at} ${c.literal} RGB spread ${spread} > 8 (tinted, not neutral gray)`);
   }
+  const green = paletteOf('drawCatcherBlob').filter((c) => c.a > 0);
+  for (const c of green) {
+    const excess = greenExcess(c);
+    const ratio = Math.max(c.r, c.b) / c.g;
+    if (excess < DETECTOR_GREEN_SEED * 4.5) {
+      problems.push(`green stop ${c.at} ${c.literal} G-max(R,B) ${excess} < ${DETECTOR_GREEN_SEED * 4.5}`);
+    }
+    if (ratio > GREEN_CHROMA_RATIO_MAX) problems.push(`green stop ${c.at} ${c.literal} max(R,B)/G ${ratio.toFixed(3)} > ${GREEN_CHROMA_RATIO_MAX} (not near-pure green)`);
+    if (c.a >= 0.5) {
+      for (const base of receiver) {
+        const seenExcess = greenExcess(over(c, base));
+        if (seenExcess < DETECTOR_GREEN_SEED * 3) {
+          problems.push(`green stop ${c.at} over receiver stop ${base.at} G-max(R,B) ${seenExcess.toFixed(1)} < ${DETECTOR_GREEN_SEED * 3}`);
+        }
+      }
+    }
+  }
+  const core = green.find((c) => c.at === 0);
+  if (core.g < 240) problems.push(`green core ${core.literal} G ${core.g} < 240 (no longer a bright fluorescent return)`);
+  if (core.r > core.g * 0.1) problems.push(`green core ${core.literal} R ${core.r} > 10% of G (drifts to yellow/white)`);
+  assert.deepEqual(problems, [], 'display palette violates camera exposure/chroma headroom');
 });
 
 test('formal catcher uses a fixed matte receiver with a thick plus and thin X', () => {
@@ -124,8 +190,8 @@ test('formal catcher uses a fixed matte receiver with a thick plus and thin X', 
     'the diagonal X must be visibly thinner');
   assert.match(html, /const RECEIVER_RADIUS_PX = num\('receiverR', BLOB_RADIUS_PX \* 3\);/,
     'the 8 mm green petals should occupy about one third of the inner silver disc');
-  assert.match(html, /const RECEIVER_FACE_COLOR = '#a4a8a5';/i,
-    'the inner disc and petal gaps should use the screenshot light silver-gray');
+  assert.match(html, /const RECEIVER_FACE_COLOR = '#[0-9a-f]{6}';/i,
+    'the inner disc and petal gaps share one explicit neutral receiver gray (see palette headroom test)');
   assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_B_WIDTH_PX, CROSS_B_COLOR\)/);
   assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR\)/);
 });
