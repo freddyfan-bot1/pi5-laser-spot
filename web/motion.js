@@ -4,13 +4,12 @@
 // Node test suite, so the deployed page runs exactly the tested logic.
 //
 // The kiosk renders a synthetic IR-catcher image: one bright blob (the
-// effective circle) overlaid by two dark orthogonal crosses that together form
-// a 米 pattern. Four factors are observable:
+// effective circle) overlaid by one fixed 米 pattern. Two factors are observable:
 //
 //   mirrorA -> dx         horizontal blob-centre offset (normalized)
 //   mirrorB -> dy         vertical blob-centre offset (normalized)
-//   crossA  -> crossADeg  angular deviation of the 0/90 deg cross
-//   crossB  -> crossBDeg  angular deviation of the 45/135 deg cross
+// The upright and diagonal crosses are fixed optical references. Compatibility
+// fields crossADeg/crossBDeg remain in sampled state and are always zero.
 //
 // This is a PoC observability contract only; it does not claim any particular
 // real-hardware knob direction.
@@ -19,7 +18,7 @@
 
 export const CYCLE_MS = 10000;
 export const STAGE_CENTER = Object.freeze({ x: 0.5, y: 0.5 });
-export const FACTORS = Object.freeze(['mirrorA', 'mirrorB', 'crossA', 'crossB']);
+export const FACTORS = Object.freeze(['mirrorA', 'mirrorB']);
 export const CROSS_A_NOMINAL_DEG = Object.freeze([0, 90]);
 export const CROSS_B_NOMINAL_DEG = Object.freeze([45, 135]);
 
@@ -28,11 +27,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Contiguous perfectly-aligned dwell at both the head and the tail of every
   // cycle; the tail of cycle n joins the head of cycle n+1 with no gap.
   alignedDwellMs: 900,
-  // Safe excursion limits. Offsets are normalized stage units, angles degrees.
-  offsetMinNorm: 0.02,
-  offsetMaxNorm: 0.06,
-  angleMinDeg: 4,
-  angleMaxDeg: 12,
+  // Safe excursion limits. Offsets are normalized stage units.
+  offsetMinNorm: 0.01,
+  offsetMaxNorm: 0.03,
   seed: 20261201,
 });
 
@@ -65,9 +62,7 @@ function resolveConfig(config) {
   if (!(cfg.offsetMinNorm > 0) || cfg.offsetMinNorm >= cfg.offsetMaxNorm) {
     throw new Error('offsetMinNorm must be positive and below offsetMaxNorm');
   }
-  if (!(cfg.angleMinDeg > 0) || cfg.angleMinDeg >= cfg.angleMaxDeg) {
-    throw new Error('angleMinDeg must be positive and below angleMaxDeg');
-  }
+
   return cfg;
 }
 
@@ -112,8 +107,7 @@ export function planCycle(cycleIndex, config) {
   const factors = {
     mirrorA: planFactor(rng, cfg.offsetMinNorm, cfg.offsetMaxNorm),
     mirrorB: planFactor(rng, cfg.offsetMinNorm, cfg.offsetMaxNorm),
-    crossA: planFactor(rng, cfg.angleMinDeg, cfg.angleMaxDeg),
-    crossB: planFactor(rng, cfg.angleMinDeg, cfg.angleMaxDeg),
+
   };
 
   return {
@@ -142,8 +136,8 @@ export function alignmentAt(tMs, config) {
 
   const dx = drifting ? factorValue(plan.factors.mirrorA, u) : 0;
   const dy = drifting ? factorValue(plan.factors.mirrorB, u) : 0;
-  const crossADeg = drifting ? factorValue(plan.factors.crossA, u) : 0;
-  const crossBDeg = drifting ? factorValue(plan.factors.crossB, u) : 0;
+  const crossADeg = 0;
+  const crossBDeg = 0;
 
   return {
     dx,
@@ -155,7 +149,7 @@ export function alignmentAt(tMs, config) {
     crossAArmsDeg: [CROSS_A_NOMINAL_DEG[0] + crossADeg, CROSS_A_NOMINAL_DEG[1] + crossADeg],
     crossBArmsDeg: [CROSS_B_NOMINAL_DEG[0] + crossBDeg, CROSS_B_NOMINAL_DEG[1] + crossBDeg],
     factors: { mirrorA: dx, mirrorB: dy, crossA: crossADeg, crossB: crossBDeg },
-    aligned: dx === 0 && dy === 0 && crossADeg === 0 && crossBDeg === 0,
+    aligned: dx === 0 && dy === 0,
     phase: drifting ? 'drift' : 'aligned-dwell',
     cycleIndex,
     cycleTimeMs,

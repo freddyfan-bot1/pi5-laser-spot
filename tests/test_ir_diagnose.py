@@ -18,6 +18,7 @@ spot must move, or which way the cross must be rotated.
 import os
 import sys
 import unittest
+from dataclasses import replace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "detector"))
@@ -211,6 +212,33 @@ class TestCrossFindings(unittest.TestCase):
     def test_angle_inside_tolerance_raises_no_cross_finding(self):
         diag = diagnose(synthetic_features(cross_a=2.0, cross_b=-2.0), cfg(angle_tolerance_deg=2.5))
         self.assertEqual(diag.findings, ())
+
+
+class TestFixedMiPatternProfile(unittest.TestCase):
+    def test_fixed_pattern_uses_crosses_for_measurement_but_never_requests_rotation(self):
+        features = synthetic_features(offset=(24.0, -18.0), cross_a=8.0, cross_b=-9.0)
+        diag = diagnose(features, cfg(adjustable_crosses=False))
+        self.assertEqual(diag.status, "please_adjust")
+        self.assertEqual(parts_of(diag), {"mirror_a": "left", "mirror_b": "down"})
+        self.assertIsNotNone(diag.cross_a_angle_error_deg)
+        self.assertIsNotNone(diag.cross_b_angle_error_deg)
+
+    def test_fixed_intersection_confidence_does_not_require_runtime_arms(self):
+        features = replace(
+            synthetic_features(offset=(-3.6, -2.64)),
+            lines={}, cross_a_error_deg=None, cross_b_error_deg=None,
+        )
+        profile = cfg(
+            adjustable_crosses=False,
+            fixed_intersection_px=[309.5, 268.5],
+            offset_reference_px=[-3.599, -2.640],
+            min_alignment_confidence=0.20,
+        )
+
+        diag = diagnose(features, profile, stable_streak=profile["stable_frames"])
+
+        self.assertEqual(diag.status, "aligned")
+        self.assertGreaterEqual(diag.confidence, profile["min_alignment_confidence"])
 
 
 class TestCompound(unittest.TestCase):

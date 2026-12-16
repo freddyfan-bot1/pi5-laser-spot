@@ -21,8 +21,8 @@ class TestLowLoadProfile(unittest.TestCase):
         self.assertEqual(self.cfg["output_height"], 640)
         self.assertEqual(self.cfg["output_fps"], 10)
         self.assertEqual(self.cfg["bitrate"], "800k")
-        self.assertEqual(self.cfg["roi"], [25, 245, 405, 215])
-        self.assertEqual(self.cfg["arm_min_votes_frac"], 0.40)
+        self.assertEqual(self.cfg["roi"], [25, 140, 405, 320])
+        self.assertEqual(self.cfg["arm_min_votes_frac"], 0.25)
 
     def test_source_frame_is_downscaled_before_detection_and_overlay(self):
         source = np.zeros((720, 1280, 3), dtype=np.uint8)

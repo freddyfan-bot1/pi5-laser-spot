@@ -43,18 +43,33 @@ test('stage center and nominal cross angles form the aligned reference', () => {
   assert.deepEqual([...CROSS_B_NOMINAL_DEG], [45, 135]);
 });
 
-test('default mirror drift stays within the reduced movement range', () => {
-  assert.equal(DEFAULT_CONFIG.offsetMinNorm, 0.02);
-  assert.equal(DEFAULT_CONFIG.offsetMaxNorm, 0.06);
+test('formal catcher keeps the mi-pattern fixed and varies only mirror A/B', () => {
+  assert.deepEqual(FACTORS, ['mirrorA', 'mirrorB']);
+  for (let cycle = 0; cycle < 8; cycle++) {
+    const plan = planCycle(cycle);
+    assert.deepEqual(Object.keys(plan.factors), ['mirrorA', 'mirrorB']);
+    for (let offset = 0; offset <= CYCLE_MS; offset += 137) {
+      const state = alignmentAt(cycle * CYCLE_MS + offset);
+      assert.equal(state.crossADeg, 0);
+      assert.equal(state.crossBDeg, 0);
+      assert.deepEqual(state.crossAArmsDeg, [0, 90]);
+      assert.deepEqual(state.crossBArmsDeg, [45, 135]);
+    }
+  }
 });
 
-test('the four observable factors are named and mapped to their outputs', () => {
-  assert.deepEqual([...FACTORS], ['mirrorA', 'mirrorB', 'crossA', 'crossB']);
+test('default mirror drift stays within the reduced movement range', () => {
+  assert.equal(DEFAULT_CONFIG.offsetMinNorm, 0.01);
+  assert.equal(DEFAULT_CONFIG.offsetMaxNorm, 0.03);
+});
+
+test('the two observable factors are named and mapped to their outputs', () => {
+  assert.deepEqual([...FACTORS], ['mirrorA', 'mirrorB']);
   const a = alignmentAt(DEFAULT_CONFIG.cycleMs / 2, DEFAULT_CONFIG);
   assert.equal(a.factors.mirrorA, a.dx);
   assert.equal(a.factors.mirrorB, a.dy);
-  assert.equal(a.factors.crossA, a.crossADeg);
-  assert.equal(a.factors.crossB, a.crossBDeg);
+  assert.equal(a.crossADeg, 0);
+  assert.equal(a.crossBDeg, 0);
 });
 
 test('every cycle starts perfectly aligned: all four factors exactly zero', () => {
@@ -126,7 +141,7 @@ test('rng is a deterministic pure function of its seed', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Four-factor dynamics
+// Two-factor dynamics
 // ---------------------------------------------------------------------------
 
 function sampleCycle(cycleIndex, cfg = DEFAULT_CONFIG, stepMs = 10) {
@@ -141,14 +156,12 @@ function peak(samples, key) {
   return samples.reduce((m, s) => Math.max(m, Math.abs(s[key])), 0);
 }
 
-test('reduced safe limits are declared: offsets <= 0.06 normalized, angles <= 12 deg', () => {
-  assert.ok(DEFAULT_CONFIG.offsetMaxNorm <= 0.06, 'offset limit must not exceed 0.06');
-  assert.ok(DEFAULT_CONFIG.angleMaxDeg <= 12, 'angle limit must not exceed 12 deg');
+test('reduced mirror limits are declared: offsets <= 0.03 normalized', () => {
+  assert.ok(DEFAULT_CONFIG.offsetMaxNorm <= 0.03, 'offset limit must not exceed 0.03');
   assert.ok(DEFAULT_CONFIG.offsetMinNorm > 0 && DEFAULT_CONFIG.offsetMinNorm < DEFAULT_CONFIG.offsetMaxNorm);
-  assert.ok(DEFAULT_CONFIG.angleMinDeg > 0 && DEFAULT_CONFIG.angleMinDeg < DEFAULT_CONFIG.angleMaxDeg);
 });
 
-test('all four factors vary non-trivially inside every cycle', () => {
+test('both mirror factors vary non-trivially inside every cycle', () => {
   for (let c = 0; c < 40; c++) {
     const s = sampleCycle(c);
     const minimumVisibleOffset = DEFAULT_CONFIG.offsetMinNorm / 2;
@@ -156,8 +169,8 @@ test('all four factors vary non-trivially inside every cycle', () => {
       `cycle ${c} mirrorA peak ${peak(s, 'dx')} too small`);
     assert.ok(peak(s, 'dy') >= minimumVisibleOffset,
       `cycle ${c} mirrorB peak ${peak(s, 'dy')} too small`);
-    assert.ok(peak(s, 'crossADeg') >= 2, `cycle ${c} crossA peak ${peak(s, 'crossADeg')} too small`);
-    assert.ok(peak(s, 'crossBDeg') >= 2, `cycle ${c} crossB peak ${peak(s, 'crossBDeg')} too small`);
+    assert.equal(peak(s, 'crossADeg'), 0, `cycle ${c} crossA must remain fixed`);
+    assert.equal(peak(s, 'crossBDeg'), 0, `cycle ${c} crossB must remain fixed`);
     assert.ok(s.some((a) => a.phase === 'drift'), `cycle ${c} never leaves the dwell`);
   }
 });
@@ -167,21 +180,20 @@ test('factors never exceed the safe limits over a long run', () => {
     const a = alignmentAt(t, DEFAULT_CONFIG);
     assert.ok(Math.abs(a.dx) <= DEFAULT_CONFIG.offsetMaxNorm + EPS, `dx ${a.dx} at t=${t}`);
     assert.ok(Math.abs(a.dy) <= DEFAULT_CONFIG.offsetMaxNorm + EPS, `dy ${a.dy} at t=${t}`);
-    assert.ok(Math.abs(a.crossADeg) <= DEFAULT_CONFIG.angleMaxDeg + EPS, `crossA ${a.crossADeg} at t=${t}`);
-    assert.ok(Math.abs(a.crossBDeg) <= DEFAULT_CONFIG.angleMaxDeg + EPS, `crossB ${a.crossBDeg} at t=${t}`);
+    assert.equal(a.crossADeg, 0, `crossA moved at t=${t}`);
+    assert.equal(a.crossBDeg, 0, `crossB moved at t=${t}`);
     assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y));
   }
 });
 
-test('both mirror signs and both cross-rotation signs occur across cycles', () => {
-  const seen = { dxPos: false, dxNeg: false, dyPos: false, dyNeg: false,
-                 aPos: false, aNeg: false, bPos: false, bNeg: false };
+test('both mirror signs occur across cycles while both crosses stay fixed', () => {
+  const seen = { dxPos: false, dxNeg: false, dyPos: false, dyNeg: false };
   for (let c = 0; c < 60; c++) {
     const mid = alignmentAt(c * CYCLE_MS + CYCLE_MS / 2, DEFAULT_CONFIG);
     if (mid.dx > 0) seen.dxPos = true; else if (mid.dx < 0) seen.dxNeg = true;
     if (mid.dy > 0) seen.dyPos = true; else if (mid.dy < 0) seen.dyNeg = true;
-    if (mid.crossADeg > 0) seen.aPos = true; else if (mid.crossADeg < 0) seen.aNeg = true;
-    if (mid.crossBDeg > 0) seen.bPos = true; else if (mid.crossBDeg < 0) seen.bNeg = true;
+    assert.equal(mid.crossADeg, 0);
+    assert.equal(mid.crossBDeg, 0);
   }
   for (const [k, v] of Object.entries(seen)) assert.ok(v, `sign case ${k} never observed`);
 });
@@ -260,10 +272,8 @@ test('planCycle publishes per-factor amplitudes for harness sampling', () => {
     const comp = plan.factors[f];
     assert.ok(comp, `plan is missing factor ${f}`);
     assert.ok(Number.isFinite(comp.amp1) && Number.isFinite(comp.amp2));
-    const limit = f === 'mirrorA' || f === 'mirrorB'
-      ? DEFAULT_CONFIG.offsetMaxNorm : DEFAULT_CONFIG.angleMaxDeg;
-    const min = f === 'mirrorA' || f === 'mirrorB'
-      ? DEFAULT_CONFIG.offsetMinNorm : DEFAULT_CONFIG.angleMinDeg;
+    const limit = DEFAULT_CONFIG.offsetMaxNorm;
+    const min = DEFAULT_CONFIG.offsetMinNorm;
     assert.ok(Math.abs(comp.amp1) + Math.abs(comp.amp2) <= limit + EPS,
       `factor ${f} amplitude sum exceeds its limit`);
     assert.ok(Math.abs(comp.amp1) >= min - EPS, `factor ${f} primary amplitude below minimum`);

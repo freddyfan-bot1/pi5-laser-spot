@@ -195,33 +195,72 @@ def _suppress_border(mask: np.ndarray, width: int) -> np.ndarray:
 
 
 def measure_spot(gray: np.ndarray, exposure: ExposureReport,
-                 cfg: Dict[str, Any]) -> Tuple[Optional[Tuple[float, float]], Optional[float], Optional[str]]:
-    """Intensity-weighted centre of the brightest valid blob, or why there is none."""
-    # With no spot in the frame, the bright percentile collapses onto the
-    # background and the relative cut would select half the region. Requiring a
-    # real bright-to-background contrast is what refuses that, rather than
-    # letting an area bound explain it after the fact.
-    if (exposure.bright - exposure.background) < float(cfg["min_spot_contrast"]):
-        return None, None, "no_spot"
+                 cfg: Dict[str, Any], color: Optional[np.ndarray] = None,
+                 target_local: Optional[Tuple[float, float]] = None
+                 ) -> Tuple[Optional[Tuple[float, float]], Optional[float], Optional[str]]:
+    """Weighted centre of the valid laser component, or why there is none.
 
-    mask = (gray >= float(exposure.spot_threshold)).astype(np.uint8) * 255
+    `target_local` is the fixed 米 centre in the same ROI-local pixels as
+    `gray`/`color`; in green_excess mode it limits which components are unioned.
+    """
+    mode = cfg.get("spot_color_mode", "luminance")
+    if mode == "green_excess":
+        if color is None or color.ndim != 3 or color.shape[2] < 3:
+            return None, None, "no_spot"
+        b = color[:, :, 0].astype(np.float32)
+        g = color[:, :, 1].astype(np.float32)
+        r = color[:, :, 2].astype(np.float32)
+        score = g - np.maximum(r, b)
+        threshold = float(cfg["spot_green_excess_min"])
+        mask = (score >= threshold).astype(np.uint8) * 255
+    else:
+        # With no spot in the frame, the bright percentile collapses onto the
+        # background and the relative cut would select half the region. Requiring
+        # real contrast refuses that before an area bound has to explain it.
+        if (exposure.bright is None or exposure.background is None
+                or exposure.spot_threshold is None):
+            return None, None, "no_spot"
+        if (exposure.bright - exposure.background) < float(cfg["min_spot_contrast"]):
+            return None, None, "no_spot"
+        score = gray.astype(np.float32)
+        threshold = float(exposure.spot_threshold)
+        mask = (score >= threshold).astype(np.uint8) * 255
+
     mask = _clean(mask, cfg)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count <= 1:
         return None, None, "no_spot"
 
-    # Label 0 is the background.
-    areas = stats[1:, cv2.CC_STAT_AREA]
-    best = int(np.argmax(areas)) + 1
-    area = float(stats[best, cv2.CC_STAT_AREA])
+    if mode == "green_excess":
+        # The fixed 米 separators cut the one green return into up to eight
+        # petals; only the laser is green, so the spot is every green component.
+        blob = labels > 0
+        if target_local is not None:
+            # ...that reaches the calibrated target neighbourhood. The petals
+            # meet at the fixed centre, so green that never comes near it is
+            # something else in the ROI and must not drag or inflate the spot.
+            yy, xx = np.ogrid[:labels.shape[0], :labels.shape[1]]
+            radius = float(cfg["fixed_spot_neighbourhood_radius_px"])
+            near = ((xx - float(target_local[0])) ** 2
+                    + (yy - float(target_local[1])) ** 2) <= radius * radius
+            kept = np.unique(labels[near & blob])
+            blob = np.isin(labels, kept[kept > 0])
+            if not blob.any():
+                return None, None, "no_spot"
+        area = float(np.count_nonzero(blob))
+    else:
+        # Label 0 is the background.
+        areas = stats[1:, cv2.CC_STAT_AREA]
+        best = int(np.argmax(areas)) + 1
+        area = float(stats[best, cv2.CC_STAT_AREA])
+        blob = labels == best
     if not (float(cfg["min_spot_area_px"]) <= area <= float(cfg["max_spot_area_px"])):
         return None, area, "spot_area_out_of_bounds"
 
-    blob = labels == best
     ys, xs = np.nonzero(blob)
-    # Weight by how far above the relative cut each pixel is, so the centre
-    # follows the energy of the spot rather than the shape of the threshold.
-    weights = gray[ys, xs].astype(np.float64) - float(exposure.spot_threshold)
+    # Weight by how far above the selected cut each pixel is. In green-excess
+    # mode a neutral gray receiver contributes zero regardless of luminance.
+    weights = score[ys, xs].astype(np.float64) - threshold
     total = float(weights.sum())
     if total <= 0.0:
         return (float(xs.mean()), float(ys.mean())), area, None
@@ -522,11 +561,16 @@ def local_arm_search(gray: np.ndarray, spot: Optional[Tuple[float, float]],
                      cfg: Dict[str, Any]) -> Optional[ArmSearch]:
     """Build the local ridge mask for one frame, or None if it cannot be built."""
     radius = arm_search_radius(spot_area_px, cfg)
-    if spot is None or radius is None:
+    if spot is None or radius is None or spot_area_px is None:
         return None
-    # Hole punched over the spot: its own extent, widened by the ridge kernel so
-    # the black-hat's response to the spot's edge falls inside it.
-    inner = math.sqrt(float(spot_area_px) / math.pi) + float(cfg["arm_ridge_width_px"])
+    # Hole punched only over the washed-out core. Small catcher targets keep
+    # their useful dark arms inside the measured bright disc; excluding the
+    # full equivalent spot radius would erase those arms before Hough sees them.
+    inner = max(
+        1.0,
+        math.sqrt(float(spot_area_px) / math.pi)
+        * float(cfg["arm_spot_exclusion_scale"]),
+    )
     if inner >= radius:
         return None
     mask = _local_arm_mask(gray, spot, radius, inner, cfg)
@@ -599,7 +643,8 @@ def _cross_error(fits: Dict[float, LineFit], arms: Tuple[float, float]) -> Optio
 def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
               spot_local: Optional[Tuple[float, float]], spot_area: Optional[float],
               spot_reason: Optional[str],
-              fits: Dict[float, LineFit]) -> FrameFeatures:
+              fits: Dict[float, LineFit],
+              fixed_intersection: Optional[Tuple[float, float]] = None) -> FrameFeatures:
     """Turn one frame's spot and arms into a result, in full-frame coordinates.
 
     Shared by the stateless measurement and by `FeatureAnalyzer`, so that where
@@ -607,9 +652,10 @@ def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
     """
     ox, oy = origin
     spot = None if spot_local is None else (spot_local[0] + ox, spot_local[1] + oy)
-    intersection_local = intersect_lines(fits)
-    intersection = (None if intersection_local is None
-                    else (intersection_local[0] + ox, intersection_local[1] + oy))
+    intersection_local = intersect_lines(fits) if fixed_intersection is None else None
+    intersection = (fixed_intersection if fixed_intersection is not None else
+                    (None if intersection_local is None
+                     else (intersection_local[0] + ox, intersection_local[1] + oy)))
 
     cross_a = _cross_error(fits, CROSS_A_ARMS)
     cross_b = _cross_error(fits, CROSS_B_ARMS)
@@ -618,7 +664,7 @@ def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
     reason: Optional[str] = None
     if spot is None:
         reason = spot_reason or "no_spot"
-    elif len(fits) < len(NOMINAL_ARM_ANGLES):
+    elif fixed_intersection is None and len(fits) < len(NOMINAL_ARM_ANGLES):
         reason = "arms_incomplete"
     elif intersection is None:
         reason = "no_intersection"
@@ -643,6 +689,13 @@ def _assemble(exposure: ExposureReport, origin: Tuple[int, int],
     )
 
 
+def _fixed_local(fixed: Optional[Any], origin: Tuple[int, int]) -> Optional[Tuple[float, float]]:
+    """Full processing-frame fixed centre -> the ROI-local pixels spots use."""
+    if fixed is None:
+        return None
+    return float(fixed[0]) - origin[0], float(fixed[1]) - origin[1]
+
+
 def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameFeatures:
     """Measure every alignment feature available in one frame.
 
@@ -657,8 +710,14 @@ def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameF
     if not exposure.usable:
         return _empty(exposure, _EXPOSURE_REASON.get(exposure.verdict, "exposure_invalid"))
 
-    gray, origin = region_of_interest(to_gray(frame), cfg)
-    spot_local, spot_area, spot_reason = measure_spot(gray, exposure, cfg)
+    region, origin = region_of_interest(frame, cfg)
+    gray = to_gray(region)
+    fixed = cfg.get("fixed_intersection_px")
+    spot_local, spot_area, spot_reason = measure_spot(
+        gray, exposure, cfg, color=region, target_local=_fixed_local(fixed, origin))
+    if fixed is not None:
+        return _assemble(exposure, origin, spot_local, spot_area, spot_reason, {},
+                         fixed_intersection=(float(fixed[0]), float(fixed[1])))
     # The spot is measured first because it is what localises the line search.
     fits = measure_arms(gray, exposure, cfg, spot=spot_local, spot_area_px=spot_area)
     return _assemble(exposure, origin, spot_local, spot_area, spot_reason, fits)
@@ -815,13 +874,20 @@ class FeatureAnalyzer:
             self.reset()
             return _empty(exposure, _EXPOSURE_REASON.get(exposure.verdict, "exposure_invalid"))
 
-        gray, origin = region_of_interest(to_gray(frame), cfg)
+        region, origin = region_of_interest(frame, cfg)
+        gray = to_gray(region)
         geometry = (tuple(gray.shape[:2]), tuple(origin))
         if self._geometry != geometry:
             self.evidence.clear()
             self._geometry = geometry
 
-        spot_local, spot_area, spot_reason = measure_spot(gray, exposure, cfg)
+        fixed = cfg.get("fixed_intersection_px")
+        spot_local, spot_area, spot_reason = measure_spot(
+            gray, exposure, cfg, color=region, target_local=_fixed_local(fixed, origin))
+        if fixed is not None:
+            self.evidence.clear()
+            return _assemble(exposure, origin, spot_local, spot_area, spot_reason, {},
+                             fixed_intersection=(float(fixed[0]), float(fixed[1])))
         search = local_arm_search(gray, spot_local, spot_area, cfg)
         if search is None:
             # No localised search: either there is no spot to centre one on, or

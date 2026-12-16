@@ -95,6 +95,16 @@ class TestUsesTheProductionPath(unittest.TestCase):
                      "load_config"):
             self.assertIn(name, self.source, f"{name} is the production path")
 
+    def test_repo_detector_precedes_the_optional_deployed_fallback(self):
+        self.assertIn("REPO_DETECTOR", self.source)
+        self.assertIn("if os.path.isdir(REPO_DETECTOR)", self.source)
+        self.assertIn('sys.path.insert(0, "/opt/pi5-laser-spot/detector")', self.source)
+        self.assertNotIn(
+            'sys.path.insert(0, REPO_DETECTOR)\nsys.path.insert(0, "/opt/pi5-laser-spot/detector")',
+            self.source,
+            "an unconditional final insert silently replaces candidate code with deployed code",
+        )
+
     def test_it_does_not_carry_its_own_measurement_or_diagnosis(self):
         # The whole point is to exercise the deployed algorithm. A second copy
         # of the feature extraction here could pass while the service is broken.
@@ -279,10 +289,10 @@ class TestEndToEnd(unittest.TestCase):
         self.clip = os.path.join(self.tmp.name, "clip.mp4")
         self.out = os.path.join(self.tmp.name, "out")
 
-    def smoke(self, frames, extra=()):
+    def smoke(self, frames, extra=(), config=SHIPPED_CONFIG):
         write_clip(self.clip, frames, 30.0)
         result = run_cli([self.clip, "--out", self.out, "--sample-fps", "5",
-                          "--config", SHIPPED_CONFIG, "--font", LOCAL_FONT] + list(extra))
+                          "--config", config, "--font", LOCAL_FONT] + list(extra))
         return result
 
     def read_out(self):
@@ -363,7 +373,17 @@ class TestEndToEnd(unittest.TestCase):
         # ran, so an all-undetermined result on real footage is a finding about
         # the footage rather than about dead wiring.
         frames = [ir_synth.render_screen(size=(640, 360))] * 25
-        result = self.smoke(frames)
+        # This generic fixture is neutral grayscale and has runtime arms. Do not
+        # accidentally ask it to satisfy the deployed green/fixed-centre profile.
+        generic_config = os.path.join(self.tmp.name, "generic-detector.json")
+        with open(SHIPPED_CONFIG, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["spot_color_mode"] = "luminance"
+        data["fixed_intersection_px"] = None
+        data["adjustable_crosses"] = True
+        with open(generic_config, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        result = self.smoke(frames, config=generic_config)
         self.assertEqual(result.returncode, 0, result.stderr)
         summary, records = self.read_out()
         self.assertGreater(summary["measured_samples"], 0,

@@ -4,11 +4,12 @@
 // page is now a pure-image IR-catcher composite driven by alignmentAt().
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = readFileSync(root + 'web/index.html', 'utf8');
+const ringAsset = root + 'web/assets/formal-silver-ring.png';
 
 test('page imports the shared alignment module as an ES module', () => {
   assert.match(html, /<script type="module">/);
@@ -44,6 +45,21 @@ test('page has no external network dependency', () => {
   assert.ok(!/@import/i.test(html));
 });
 
+test('page uses the supplied photograph as a local silver annulus around the simulation', () => {
+  assert.ok(existsSync(ringAsset), 'the supplied silver-ring photograph must be a local asset');
+  assert.deepEqual([...readFileSync(ringAsset).subarray(0, 8)],
+    [137, 80, 78, 71, 13, 10, 26, 10], 'ring asset must be a real PNG');
+  assert.match(html, /RING_IMAGE\.src = '\.\/assets\/formal-silver-ring\.png';/);
+  assert.match(html, /const RING_SOURCE = Object\.freeze\(\{ w: 204, h: 198, cx: 102, cy: 99, outerR: 96, innerR: 74 \}\);/);
+  assert.match(html, /ctx\.clip\('evenodd'\)/,
+    'only the photographed annulus may be drawn; its old inner image must stay hidden');
+  const receiverCall = html.lastIndexOf('drawReceiverDisc(');
+  const ringCall = html.lastIndexOf('drawSilverRing(');
+  const blobCall = html.lastIndexOf('drawCatcherBlob(');
+  assert.ok(receiverCall < ringCall && ringCall < blobCall,
+    'the photo ring must frame the simulated receiver without covering the dynamic light');
+});
+
 test('page renders a bright IR-catcher blob with an effective circle', () => {
   assert.match(html, /function drawCatcherBlob\(/);
   assert.match(html, /const BLOB_RADIUS_PX = num\('blobR',/);
@@ -62,17 +78,19 @@ test('default green glow is physically calibrated to an 8 mm outer diameter', ()
     'blob radius must be half of the calibrated physical diameter');
 });
 
-test('page overlays two dark orthogonal crosses forming the mi-pattern', () => {
+test('page overlays one fixed mi-pattern and never rotates either cross', () => {
   assert.match(html, /function drawCrossPair\(/);
   assert.match(html, /function drawCrossArm\(/);
-  assert.match(html, /CROSS_A_NOMINAL_DEG\.map\(\(deg\) => deg \+ a\.crossADeg\)|a\.crossAArmsDeg/,
-    'cross A must be driven by the crossA factor');
-  assert.match(html, /CROSS_B_NOMINAL_DEG\.map\(\(deg\) => deg \+ a\.crossBDeg\)|a\.crossBArmsDeg/,
-    'cross B must be driven by the crossB factor');
-  assert.match(html, /const CROSS_A_COLOR = '#0[0-9a-f]{5}';/i, 'cross A must be dark');
-  assert.match(html, /const CROSS_B_COLOR = '#1[0-9a-f]{5}';/i, 'cross B must be dark');
-  assert.match(html, /ctx\.clip\(\)/, 'the dark crosses must be clipped to the lit effective circle');
-  assert.match(html, /ctx\.rotate\(/, 'cross arms must be rotated by the angular deviation');
+  assert.match(html, /const armsADeg = CROSS_A_NOMINAL_DEG;/,
+    'the thick upright cross must use the fixed nominal angles');
+  assert.match(html, /const armsBDeg = CROSS_B_NOMINAL_DEG;/,
+    'the thin diagonal X must use the fixed nominal angles');
+  assert.ok(!/deg \+ a\.cross[AB]Deg/.test(html), 'the formal reticle must never rotate');
+  assert.match(html, /const CROSS_A_COLOR = RECEIVER_FACE_COLOR;/,
+    'the thick plus must reveal the gray receiver, not paint a black bar');
+  assert.match(html, /const CROSS_B_COLOR = RECEIVER_FACE_COLOR;/,
+    'the thin X must reveal the same gray receiver');
+  assert.match(html, /ctx\.clip\(\)/, 'the fixed reticle must be clipped to the lit effective circle');
 });
 
 test('blob centre follows the mirror factors, crosses stay centred on the stage', () => {
@@ -84,22 +102,41 @@ test('blob centre follows the mirror factors, crosses stay centred on the stage'
     'the dark crosses must be painted on top of the bright blob');
 });
 
-test('catcher blob uses a fluorescent green core and soft green halo', () => {
-  assert.match(html, /const BLOB_CORE = '#cfff64';/i,
-    'the centre must use the yellow-green core seen in the reference light');
+test('catcher blob uses the screenshot fluorescent green instead of a yellow core', () => {
+  assert.match(html, /const BLOB_CORE = '#7dff77';/i,
+    'the centre must use the softer fluorescent green seen in the formal screenshot');
   for (const stop of [
-    "g.addColorStop(0.30, 'rgba(128,255,48,0.96)')",
-    "g.addColorStop(0.62, 'rgba(35,255,20,0.72)')",
-    "g.addColorStop(0.84, 'rgba(0,184,24,0.32)')",
+    "g.addColorStop(0.30, 'rgba(92,255,91,0.96)')",
+    "g.addColorStop(0.68, 'rgba(48,238,69,0.82)')",
+    "g.addColorStop(0.90, 'rgba(30,205,57,0.35)')",
     "g.addColorStop(1, 'rgba(0,0,0,0)')",
   ]) {
     assert.ok(html.includes(stop), `missing fluorescent green halo stop: ${stop}`);
   }
 });
 
-test('small 8 mm glow keeps a balanced reticle width', () => {
-  assert.match(html, /const CROSS_WIDTH_PX = num\('crossW', 5\);/,
-    'the small halo needs visible arms without letting the reticle dominate the green disc');
+test('formal catcher uses a fixed matte receiver with a thick plus and thin X', () => {
+  assert.match(html, /function drawReceiverDisc\(/,
+    'the formal example needs the fixed circular receiver behind the green light');
+  assert.match(html, /const CROSS_A_WIDTH_PX = num\('crossAW', 6\);/,
+    'the upright plus must be the thicker reticle');
+  assert.match(html, /const CROSS_B_WIDTH_PX = num\('crossBW', 3\);/,
+    'the diagonal X must be visibly thinner');
+  assert.match(html, /const RECEIVER_RADIUS_PX = num\('receiverR', BLOB_RADIUS_PX \* 3\);/,
+    'the 8 mm green petals should occupy about one third of the inner silver disc');
+  assert.match(html, /const RECEIVER_FACE_COLOR = '#a4a8a5';/i,
+    'the inner disc and petal gaps should use the screenshot light silver-gray');
+  assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_B_WIDTH_PX, CROSS_B_COLOR\)/);
+  assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR\)/);
+});
+
+test('formal petals reach the halo edge with optical softness', () => {
+  assert.match(html, /const EFFECTIVE_RADIUS_PX = num\('effR', BLOB_RADIUS_PX \* 0\.98\);/,
+    'separator gaps should nearly reach the glow edge without leaving a green ring');
+  assert.match(html, /ctx\.filter = 'blur\(0\.8px\)';/,
+    'the green return should have the slight optical softness of the screenshot');
+  assert.match(html, /ctx\.shadowBlur = 0\.8;/,
+    'the gray petal separators should not have razor-sharp synthetic edges');
 });
 
 test('retired quadrant target and centre-hit overlays stay absent', () => {

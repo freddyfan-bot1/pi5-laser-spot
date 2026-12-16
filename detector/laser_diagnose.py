@@ -296,9 +296,15 @@ def corrected_cross_errors_deg(
 
 
 def _confidence(features: FrameFeatures, cfg: Dict[str, Any]) -> float:
-    """Derived from the measurement's own support and self-consistency.
+    """Derived from evidence appropriate to the selected geometry profile.
 
-    Two honest signals are available without a physical reference:
+    A fixed-intersection profile has already validated the colour-selected spot
+    against exposure and area bounds, and its reference geometry is calibrated
+    rather than re-estimated per frame. Runtime arm support is intentionally not
+    part of that profile's confidence.
+
+    Generic profiles have two honest arm signals available without a physical
+    reference:
       * how many mask pixels each arm fit actually used, and
       * whether the two arms of one cross agree about that cross's rotation
         (they are rigid, so disagreement is measurement error).
@@ -308,6 +314,9 @@ def _confidence(features: FrameFeatures, cfg: Dict[str, Any]) -> float:
     arms of a cross on the deployed rig, and reading that as measurement error
     is what forced the confidence to zero on every frame.
     """
+    if cfg.get("fixed_intersection_px") is not None:
+        return float(_CONFIDENCE_CAP if features.spot is not None else 0.0)
+
     supports = [fit.support_px for fit in features.lines.values()]
     support_term = min(1.0, (sum(supports) / len(supports)) / _SUPPORT_REFERENCE) if supports else 0.0
 
@@ -371,8 +380,9 @@ def diagnose(features: FrameFeatures, cfg: Dict[str, Any], stable_streak: int = 
     # subtracted here, for the diagnosis only.
     cross_a, cross_b = corrected_cross_errors_deg(features, cfg)
 
-    findings = (_mirror_findings(corrected, offset_tolerance)
-                + _cross_findings(cross_a, cross_b, angle_tolerance))
+    findings = _mirror_findings(corrected, offset_tolerance)
+    if cfg.get("adjustable_crosses", True):
+        findings += _cross_findings(cross_a, cross_b, angle_tolerance)
     # Worst first, grouped by unit so pixels and degrees are not compared.
     findings.sort(key=lambda f: (f.unit, -f.magnitude))
 

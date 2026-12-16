@@ -144,8 +144,8 @@ be satisfied on this rig.
 corrected = raw (spot − intersection) − offset_reference_px
 ```
 
-* Shipped value: `[7.423, 24.675]`, the component-wise median of the
-  live-camera aligned dwell below. Default: `[0.0, 0.0]`, meaning no reference.
+* Shipped value: `[0.308, -1.703]`, the component-wise median of the
+  current fixed-米 view below. Default: `[0.0, 0.0]`, meaning no reference.
 * `offset_tolerance_px` stays **6.0**. The reference is the fix; widening the
   tolerance to absorb a known constant bias would be the dishonest one.
 * **How to obtain it:** take the *median* raw offset over frames the rig is
@@ -157,24 +157,56 @@ corrected = raw (spot − intersection) − offset_reference_px
   it must be **re-measured** from fresh known-aligned frames. There is no code
   path that detects that for you.
 
+### Current fixed-米 calibration (camera re-aimed 2026-12-16)
+
+The shipped profile is the formal fixed-米 receiver: `spot_color_mode` =
+`green_excess` (G − max(R, B) ≥ 40, so the large matte-gray receiver can never
+be selected as the spot by luminance), `fixed_intersection_px` set, and
+`adjustable_crosses` = `false`, so the only findings are mirror A / mirror B.
+
+Evidence: `/cam` recorded over RTSP/TCP,
+`/tmp/pi5-current-webrtc-calibration/cam-20261216T005551Z.mp4`
+(sha256 `8a6287b26eaf7088249d4278e9d42bb31bc8f9c65780fa1a1c0c9ae8a452b7ec`,
+1280×720, 39.9 s), measured in the production 640×640 letterbox.
+
+* `fixed_intersection_px` = `[289.51, 274.793]`: the 米 separator
+  intersection fitted directly in every aligned-dwell frame (σ ≤ 0.041 px over
+  177 frames in five dwell windows). The silver-ring outer ellipse centre
+  (294.003, 274.879) sits 4.5 px to its right — perspective tilt plus ring
+  glare — so it is a cross-check only.
+* `offset_reference_px` = `[0.308, -1.703]`: component-wise median of 25
+  dwell samples (5 per window, 5 windows) of the `green_excess` spot − fixed
+  intersection.
+* `roi` = `[25, 140, 405, 320]`: same x span and bottom as before, top raised
+  to the first camera row so it contains every green pixel of the recording
+  (x 238–342, y 240–313); the old top edge at y = 245 clipped the glow.
+* The fixed separators cut the glow into up to eight petals, so in
+  `green_excess` mode the spot is the union of all green components, not the
+  largest one (which hopped between petals by ~30 px within one dwell).
+
+The previous view's values (`[309.5, 268.5]`, `[-3.599, -2.640]`) are retired.
+Any further camera movement means these must be re-measured the same way.
+
 This is **not** a physical calibration. Both components are camera pixels; no
 millimetre, no homography, no knob mapping is involved or implied. Accordingly
 each annotated frame carries `CAMERA-REFERENCE PX ONLY` when a non-zero
 reference is configured, and `UNCALIBRATED PX ONLY` when it is not.
 
-### The live-camera aligned dwell both references are measured from
+### Historical arm-fitting dwell (retired; not the shipped fixed-米 profile)
 
-Three aligned-dwell observations of the live camera, one per animation cycle:
+The following three observations came from an earlier 8 mm catcher analysis
+that still fitted runtime arms. They are retained as failure-analysis evidence,
+not as the active calibration shipped in `config/detector.json`:
 
 | observation | raw offset px | arm 0 | arm 45 | arm 90 | arm 135 |
 | --- | --- | --- | --- | --- | --- |
-| t = 4.4 s | (7.390, 24.675) | 177.854° | 44.688° | 96.419° | 137.673° |
-| t = 13.4 s | (7.436, 24.639) | 177.810° | 44.557° | 96.586° | 137.638° |
-| t = 23.4 s | (7.423, 24.678) | 177.854° | 44.557° | 96.570° | 137.629° |
-| **component-wise median (shipped)** | **(7.423, 24.675)** | **177.854°** | **44.557°** | **96.570°** | **137.638°** |
+| t = 5.8 s | (12.643, -3.626) | 16.276° | 39.342° | 90.579° | 134.274° |
+| t = 15.8 s | (12.624, -3.644) | 16.081° | 39.240° | 90.579° | 134.237° |
+| t = 25.8 s | (12.618, -3.620) | 15.749° | 39.240° | 90.579° | 134.274° |
+| **component-wise median (historical)** | **(12.624, -3.626)** | **16.081°** | **39.240°** | **90.579°** | **134.274°** |
 
-The 13.4 s → 23.4 s pair is ten seconds apart and differs by **0.041 px** of
-offset and **0.069°** summed over all four arms. Each cycle runs a *different*
+The 15.8 s → 25.8 s pair is ten seconds apart and differs by **0.025 px** of
+offset and **0.369°** summed over all four arms. Each cycle runs a *different*
 drift plan, so the same reading turning up in all three is what makes this a
 repeated aligned state rather than one trajectory being sampled twice. That
 repeat is the whole argument for medianing the three together; it names no
@@ -183,13 +215,12 @@ mechanism and attributes the dwell to no single cause.
 These are still camera pixels and camera angles of one camera position:
 `CAMERA-REFERENCE PX ONLY`.
 
-> **The earlier `45`-slot value, 40.370°, was a previously selected
-> non-common dwell** — a dwell window picked from the recorded clip that the
-> other observations do not share. Replacing it is a change of *which frames
-> the reference was measured from*; it is **not** evidence of camera movement,
-> and nothing here says the camera, the rig or the mirrors moved.
+> These values belong to a retired runtime-arm analysis of the **8 mm catcher**.
+> The active fixed-米 profile instead ships `fixed_intersection_px =
+> [289.51, 274.793]`, `offset_reference_px = [0.308, -1.703]`, nominal arm
+> references, and `adjustable_crosses = false`.
 
-## Camera-space arm angle reference
+## Historical camera-space arm angle analysis
 
 The same problem one level up: under perspective the four arms are **not seen**
 at 0/45/90/135. The per-slot *median* camera angle over the live-camera dwell
@@ -197,34 +228,37 @@ above is
 
 | slot | reference angle | range over the three observations | raw error vs nominal |
 | --- | --- | --- | --- |
-| 0 | **177.854°** | 177.810–177.854 | −2.146° |
-| 45 | **44.557°** | 44.557–44.688 | −0.443° |
-| 90 | **96.570°** | 96.419–96.586 | +6.570° |
-| 135 | **137.638°** | 137.629–137.673 | +2.638° |
+| 0 | **16.081°** | 15.749–16.276 | +16.081° |
+| 45 | **39.240°** | 39.240–39.342 | −5.760° |
+| 90 | **90.579°** | 90.579–90.579 | +0.579° |
+| 135 | **134.274°** | 134.237–134.274 | −0.726° |
 
 Read against the nominal those errors are *opposed* inside a rigid pair: cross
-A's two arms sit 8.72° apart here. The confidence's agreement term reads a
+A's two arms sit 15.50° apart here. The confidence's agreement term reads a
 disagreement between two rigid arms as measurement error, so it collapses —
 while the *mean* of each pair averages towards zero and stays inside tolerance,
 raising no finding at all. On the earlier clip-dwell angles
 (`[177.7755, 40.370, 96.216, 137.625]`, cross A 8.44° apart and cross B 7.26°)
-that combination drove the confidence to exactly **0.00** and still let the
+that combination documented the prior detector failure; it was **not** evidence
+that the camera or rig moved. It drove the confidence to exactly **0.00** and still let the
 status climb, which is how the deployed overlay came to burn in
 **`已對準 conf=0.00`**: the strongest claim available, on a frame that supported
 none.
 
-`arm_reference_angles_deg` is those four angles, in nominal-slot order
-`[0, 45, 90, 135]`, and both the findings and the confidence measure against it:
+For a generic adjustable-cross profile, `arm_reference_angles_deg` can hold four
+camera angles in nominal-slot order `[0, 45, 90, 135]`, and both findings and
+confidence then measure against it:
 
 ```
 corrected arm error = measured angle − arm_reference_angles_deg[slot]
 cross error         = mean of its two arms' corrected errors
 ```
 
-* Shipped value: `[177.854, 44.557, 96.570, 137.638]`, the per-slot median of
-  the live-camera dwell above. Default: `[0.0, 45.0, 90.0, 135.0]`, i.e. the
-  nominal, which is the identity and what every synthetic fixture measures
-  against.
+* The values `[16.081, 39.240, 90.579, 134.274]` are historical measurements
+  from the retired runtime-arm analysis above; they are **not shipped**.
+* The active fixed-米 profile ships `[0.0, 45.0, 90.0, 135.0]`, the nominal
+  identity, because `adjustable_crosses = false` and operators are asked to
+  adjust only mirror A / mirror B.
 * `angle_tolerance_deg` **stays 2.5** and the confidence formula is unchanged.
   The reference is the fix; widening the tolerance, or dropping the agreement
   term that caught the problem, would be the dishonest ones.

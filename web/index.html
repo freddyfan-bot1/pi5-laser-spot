@@ -46,14 +46,18 @@ const TARGET_GLOW_DIAMETER_MM = 8;
 const PX_PER_MM = Math.hypot(STAGE_W, STAGE_H) / PANEL_DIAGONAL_MM;
 
 // Bright region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
-// the lit disc the dark crosses are visible inside. The query parameters remain
+// the lit disc whose gray separators form the eight petals. Query parameters remain
 // available for bounded diagnostics without changing the production default.
 const BLOB_RADIUS_PX = num('blobR', TARGET_GLOW_DIAMETER_MM * PX_PER_MM / 2);
-const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.90);
-const BLOB_CORE = '#cfff64';
-const CROSS_A_COLOR = '#06080a';
-const CROSS_B_COLOR = '#14181d';
-const CROSS_WIDTH_PX = num('crossW', 5);
+const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.98);
+const RECEIVER_RADIUS_PX = num('receiverR', BLOB_RADIUS_PX * 3);
+const RING_SOURCE = Object.freeze({ w: 204, h: 198, cx: 102, cy: 99, outerR: 96, innerR: 74 });
+const RECEIVER_FACE_COLOR = '#a4a8a5';
+const BLOB_CORE = '#7dff77';
+const CROSS_A_COLOR = RECEIVER_FACE_COLOR;
+const CROSS_B_COLOR = RECEIVER_FACE_COLOR;
+const CROSS_A_WIDTH_PX = num('crossAW', 6);
+const CROSS_B_WIDTH_PX = num('crossBW', 3);
 const SHOW_HUD = q.get('hud') === '1';
 const KIOSK_RENDER_FPS = 10;
 const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
@@ -61,6 +65,9 @@ const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d', { alpha: false });
 const hud = document.getElementById('hud');
+const RING_IMAGE = new Image();
+RING_IMAGE.decoding = 'async';
+RING_IMAGE.src = './assets/formal-silver-ring.png';
 if (!SHOW_HUD) hud.classList.add('off');
 
 let dpr = 1;
@@ -81,35 +88,72 @@ let fpsEma = 0;
 let lastRaf = t0;
 let lastDraw = t0 - RENDER_INTERVAL_MS;
 
+/** Fixed matte optical receiver behind the fluorescent return. */
+function drawReceiverDisc(cx, cy) {
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, RECEIVER_RADIUS_PX);
+  g.addColorStop(0, RECEIVER_FACE_COLOR);
+  g.addColorStop(0.82, '#a0a4a1');
+  g.addColorStop(0.95, '#949996');
+  g.addColorStop(1, '#7d8380');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, RECEIVER_RADIUS_PX, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The supplied photograph, restricted to its metal annulus. */
+function drawSilverRing(cx, cy) {
+  if (!RING_IMAGE.complete || !RING_IMAGE.naturalWidth) return;
+  const scale = RECEIVER_RADIUS_PX / RING_SOURCE.innerR;
+  const outerRadius = RING_SOURCE.outerR * scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+  ctx.arc(cx, cy, RECEIVER_RADIUS_PX, 0, Math.PI * 2, true);
+  ctx.clip('evenodd');
+  ctx.drawImage(
+    RING_IMAGE,
+    cx - RING_SOURCE.cx * scale,
+    cy - RING_SOURCE.cy * scale,
+    RING_SOURCE.w * scale,
+    RING_SOURCE.h * scale,
+  );
+  ctx.restore();
+}
+
 /** Bright IR-catcher return: smooth luminance falloff centred on the blob. */
 function drawCatcherBlob(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
   g.addColorStop(0, BLOB_CORE);
-  g.addColorStop(0.30, 'rgba(128,255,48,0.96)');
-  g.addColorStop(0.62, 'rgba(35,255,20,0.72)');
-  g.addColorStop(0.84, 'rgba(0,184,24,0.32)');
+  g.addColorStop(0.30, 'rgba(92,255,91,0.96)');
+  g.addColorStop(0.68, 'rgba(48,238,69,0.82)');
+  g.addColorStop(0.90, 'rgba(30,205,57,0.35)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.filter = 'blur(0.8px)';
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(cx, cy, BLOB_RADIUS_PX, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
-/** One dark cross arm: a bar through (cx,cy) rotated to angleDeg. */
+/** One receiver-gray separator through (cx,cy), cutting the light into petals. */
 function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate((angleDeg * Math.PI) / 180);
   ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 0.8;
   ctx.fillRect(-lengthPx / 2, -widthPx / 2, lengthPx, widthPx);
   ctx.restore();
 }
 
 /**
- * The two concentric orthogonal crosses, clipped to the lit effective circle
- * so the dark reticle is only visible where the catcher is illuminated.
- * Cross A sits at 0/90 deg + crossA, cross B at 45/135 deg + crossB; overlaid
- * they form the 米 pattern with one unambiguous central intersection.
+ * Fixed gray separators, clipped to the moving lit circle. The thicker upright
+ * plus and thinner diagonal X reveal the receiver face and leave eight green
+ * petals matching the physical reference photograph.
  */
 function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
   const span = EFFECTIVE_RADIUS_PX * 2 + Math.hypot(cx - blobX, cy - blobY) * 2;
@@ -118,10 +162,10 @@ function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
   ctx.arc(blobX, blobY, EFFECTIVE_RADIUS_PX, 0, Math.PI * 2);
   ctx.clip();
   for (const deg of armsBDeg) {
-    drawCrossArm(cx, cy, deg, span, CROSS_WIDTH_PX, CROSS_B_COLOR);
+    drawCrossArm(cx, cy, deg, span, CROSS_B_WIDTH_PX, CROSS_B_COLOR);
   }
   for (const deg of armsADeg) {
-    drawCrossArm(cx, cy, deg, span, CROSS_WIDTH_PX, CROSS_A_COLOR);
+    drawCrossArm(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR);
   }
   ctx.restore();
 }
@@ -142,13 +186,16 @@ function frame(now) {
   }
 
   // mirrorA -> dx -> horizontal blob offset, mirrorB -> dy -> vertical offset.
+  // The 米 reference is fixed: upright + at 0/90, thin X at 45/135.
   const blobX = a.x * STAGE_W;
   const blobY = a.y * STAGE_H;
-  const armsADeg = CROSS_A_NOMINAL_DEG.map((deg) => deg + a.crossADeg);
-  const armsBDeg = CROSS_B_NOMINAL_DEG.map((deg) => deg + a.crossBDeg);
+  const armsADeg = CROSS_A_NOMINAL_DEG;
+  const armsBDeg = CROSS_B_NOMINAL_DEG;
 
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+  drawReceiverDisc(STAGE_W / 2, STAGE_H / 2);
+  drawSilverRing(STAGE_W / 2, STAGE_H / 2);
   drawCatcherBlob(blobX, blobY);
   drawCrossPair(STAGE_W / 2, STAGE_H / 2, blobX, blobY, armsADeg, armsBDeg);
 
@@ -156,8 +203,7 @@ function frame(now) {
   if (SHOW_HUD && frames % 10 === 0) {
     hud.textContent =
       `cyc ${a.cycleIndex} ${String(Math.round(a.cycleTimeMs)).padStart(5, ' ')}/${CYCLE_MS}ms ` +
-      `${a.phase} dx ${a.dx.toFixed(4)} dy ${a.dy.toFixed(4)} ` +
-      `cA ${a.crossADeg.toFixed(2)}deg cB ${a.crossBDeg.toFixed(2)}deg ` +
+      `${a.phase} mirrorA ${a.dx.toFixed(4)} mirrorB ${a.dy.toFixed(4)} ` +
       `${STAGE_W}x${STAGE_H}@${dpr} ${fpsEma.toFixed(1)}fps seed:${CONFIG.seed}`;
   }
 }

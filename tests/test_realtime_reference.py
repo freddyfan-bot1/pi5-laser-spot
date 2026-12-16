@@ -26,7 +26,7 @@ value even through repeated low-angle aiming. A fixed camera, a
 fixed perspective and the halo's centroid bias mean the *raw* offset is never
 near zero, so a raw-offset tolerance can never be met on this rig. The shipped
 value is now the median of the live camera's three-cycle aligned dwell -
-(7.423, 24.675) px - measured and locked in tests/test_live_camera_reference.py.
+(12.624, -3.626) px - measured and locked in tests/test_live_camera_reference.py.
 
 The answer is a reference the raw offset is measured *against*, not a wider
 tolerance. `offset_tolerance_px` is therefore asserted unchanged here: relaxing
@@ -65,10 +65,10 @@ CENTER = (320.0, 180.0)
 HAVE_CJK = any(os.path.isfile(p) for p in FONT_CANDIDATES)
 
 # The reference the shipped config carries: the component-wise median raw
-# offset over the live camera's three aligned-dwell observations. Those
-# observations, and the median itself, are locked in
-# tests/test_live_camera_reference.py.
-SHIPPED_REFERENCE = [7.423, 24.675]
+# offset over 25 samples from five aligned-dwell windows of the current
+# (2026-12-16, re-aimed camera) view. Those observations and the median itself
+# are locked in tests/test_live_camera_reference.py.
+SHIPPED_REFERENCE = [0.308, -1.703]
 
 # Measured on the recorded clip, at analysis_fps=5. Documented as this clip's
 # numbers; asserted only against the README text that says the same thing.
@@ -267,11 +267,13 @@ class TestDiagnoseUsesTheCorrectedOffset(unittest.TestCase):
         self.assertEqual(parts_of(diag), {"mirror_b": "down"})
         self.assertAlmostEqual(diag.findings[0].magnitude, 10.0, places=6)
 
-    def test_the_raw_dwell_offset_is_still_out_of_tolerance_without_a_reference(self):
-        """Which is the whole reason the reference exists on this rig."""
+    def test_without_a_reference_the_raw_camera_bias_is_preserved(self):
         diag = diagnose(features_with_raw_offset(tuple(SHIPPED_REFERENCE)), cfg())
-        self.assertEqual(diag.status, "please_adjust")
-        self.assertIn("mirror_b", parts_of(diag))
+        self.assertAlmostEqual(diag.corrected_offset_px[0], SHIPPED_REFERENCE[0])
+        self.assertAlmostEqual(diag.corrected_offset_px[1], SHIPPED_REFERENCE[1])
+        corrected = diagnose(features_with_raw_offset(tuple(SHIPPED_REFERENCE)), self.ref_cfg())
+        self.assertAlmostEqual(corrected.corrected_offset_px[0], 0.0)
+        self.assertAlmostEqual(corrected.corrected_offset_px[1], 0.0)
 
     def test_diagnose_does_not_touch_the_measured_raw_offset(self):
         features = features_with_raw_offset(tuple(SHIPPED_REFERENCE))
@@ -532,8 +534,8 @@ class TestReadmeDocumentsTheReference(unittest.TestCase):
 
     def test_readme_names_the_key_and_the_shipped_value(self):
         self.assertIn("offset_reference_px", self.readme)
-        self.assertIn("7.423", self.readme)
-        self.assertIn("24.675", self.readme)
+        self.assertIn("12.624", self.readme)
+        self.assertIn("-3.626", self.readme)
 
     def test_readme_states_how_the_reference_must_be_obtained(self):
         lowered = self.readme.lower()

@@ -35,6 +35,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # ---- relative brightness / exposure ----
     # Spot mask level = background + spot_rel_threshold * (bright_pct - background).
     "spot_rel_threshold": 0.55,
+    # Generic fixtures use luminance. The formal catcher profile uses green
+    # excess so its large matte-gray receiver cannot become the laser spot.
+    "spot_color_mode": "luminance",
+    "spot_green_excess_min": 40.0,
     # Dark mask level = background - dark_rel_threshold * (background - dark_pct).
     "dark_rel_threshold": 0.45,
     # bright_pct - dark_pct below this means there is nothing to measure.
@@ -85,6 +89,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Black-hat structuring element: how wide a dark ridge can be and still
     # count as an arm. Must exceed the arm's drawn width in processing pixels.
     "arm_ridge_width_px": 9,
+    # Fraction of the measured bright spot radius excluded as a washed-out core.
+    # Small catcher targets carry useful dark arms inside the bright disc, so
+    # excluding the full spot would erase the feature being measured.
+    "arm_spot_exclusion_scale": 0.8,
     # Arm mask level, as a fraction of the strongest ridge response in the
     # region. Relative for the same reason every other level here is: how far
     # an arm sits below its surroundings depends on how brightly it is lit.
@@ -167,7 +175,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # camera position, and the overlay banner says so.
     "arm_reference_angles_deg": [0.0, 45.0, 90.0, 135.0],
 
-    # ---- four-factor tolerances ----
+    # ---- diagnosis profile and tolerances ----
+    # True preserves the generic four-factor simulator. False is the formal
+    # fixed-米 hardware profile: arms still locate the centre, but operators are
+    # only asked to adjust deflection mirrors A/B.
+    "adjustable_crosses": True,
     "offset_tolerance_px": 6.0,
     "angle_tolerance_deg": 2.5,
     # Consecutive in-tolerance measurements required before claiming aligned.
@@ -205,6 +217,16 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "jpeg_quality": 80,
     # [x, y, w, h] in processing pixels, or None for the whole frame.
     "roi": None,
+    # Optional full processing-frame [x, y] centre for a physically fixed 米
+    # reference. Null keeps the generic per-frame arm/intersection detector.
+    "fixed_intersection_px": None,
+    # With a fixed 米 centre in green_excess mode, only green components that
+    # reach within this many processing pixels of that centre are unioned into
+    # the spot; green elsewhere in the ROI is not the return on the target. The
+    # separators cross at the centre, so every petal of a return on the target
+    # reaches close to it (2026-12-16 /cam recording: nearest pixel of every
+    # component <= 12 px, farthest <= 55 px; catcher ring radius ~125 px).
+    "fixed_spot_neighbourhood_radius_px": 60.0,
     "rtsp_transport": "tcp",
     "encoder": "libx264",
     "bitrate": "800k",
@@ -223,13 +245,14 @@ _INT_KEYS = (
 )
 
 _FLOAT_KEYS = (
-    "spot_rel_threshold", "dark_rel_threshold", "overexposed_saturated_fraction",
+    "spot_rel_threshold", "spot_green_excess_min", "dark_rel_threshold", "overexposed_saturated_fraction",
     "min_spot_area_px", "max_spot_area_px", "offset_tolerance_px", "angle_tolerance_deg",
     "hough_theta_deg", "line_assign_max_deg", "ema_alpha",
     "arm_search_radius_scale", "arm_search_margin_px", "arm_search_max_radius_px",
-    "arm_rel_threshold", "arm_min_votes_frac", "arm_window_max_residual_px",
+    "arm_spot_exclusion_scale", "arm_rel_threshold", "arm_min_votes_frac",
+    "arm_window_max_residual_px",
     "arm_history_max_spot_jump_px", "arm_history_max_angle_delta_deg",
-    "min_alignment_confidence",
+    "min_alignment_confidence", "fixed_spot_neighbourhood_radius_px",
 )
 
 # The nominal arm slots `arm_reference_angles_deg` is indexed by. Kept local so
@@ -245,6 +268,11 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if unknown:
         raise ValueError(f"config has unknown keys: {sorted(unknown)}")
 
+    if not isinstance(cfg["adjustable_crosses"], bool):
+        raise ValueError("adjustable_crosses must be a boolean")
+    if cfg["spot_color_mode"] not in ("luminance", "green_excess"):
+        raise ValueError("spot_color_mode must be luminance or green_excess")
+
     for key in _FLOAT_KEYS:
         cfg[key] = float(cfg[key])
     for key in _INT_KEYS:
@@ -254,6 +282,8 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("spot_rel_threshold", "dark_rel_threshold"):
         if not 0.0 < cfg[key] < 1.0:
             raise ValueError(f"{key} must be within (0,1) - it is a relative fraction")
+    if not 0.0 < cfg["spot_green_excess_min"] <= 255.0:
+        raise ValueError("spot_green_excess_min must be within (0,255]")
     if not 0.0 < cfg["overexposed_saturated_fraction"] < 1.0:
         raise ValueError("overexposed_saturated_fraction must be within (0,1)")
     for key in ("min_dynamic_range", "underexposed_bright_max", "overexposed_background_min"):
@@ -292,6 +322,8 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # A structuring element wider than the whole region cannot resolve a
         # ridge inside it; the black-hat would return nothing.
         raise ValueError("arm_ridge_width_px must not exceed arm_search_max_radius_px")
+    if not 0.0 <= cfg["arm_spot_exclusion_scale"] <= 1.0:
+        raise ValueError("arm_spot_exclusion_scale must be within [0,1]")
     if not 0.0 < cfg["arm_rel_threshold"] < 1.0:
         raise ValueError("arm_rel_threshold must be within (0,1) - it is a relative fraction")
     # An arm crossing the search disc is at most 2*radius long, so demanding
@@ -417,6 +449,17 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("roi width/height must be positive")
         if cfg["roi"][0] < 0 or cfg["roi"][1] < 0:
             raise ValueError("roi origin must be non-negative")
+
+    if cfg["fixed_intersection_px"] is not None:
+        point = cfg["fixed_intersection_px"]
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise ValueError("fixed_intersection_px must be null or [x, y]")
+        cfg["fixed_intersection_px"] = [float(v) for v in point]
+        if not all(math.isfinite(v) and v >= 0.0 for v in cfg["fixed_intersection_px"]):
+            raise ValueError("fixed_intersection_px values must be finite and non-negative")
+    radius = cfg["fixed_spot_neighbourhood_radius_px"]
+    if not (math.isfinite(radius) and radius > 0.0):
+        raise ValueError("fixed_spot_neighbourhood_radius_px must be finite and > 0")
 
     if cfg["rtsp_transport"] not in ("tcp", "udp"):
         raise ValueError("rtsp_transport must be tcp or udp")

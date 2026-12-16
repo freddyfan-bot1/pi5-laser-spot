@@ -27,11 +27,10 @@ status climbed to 已對準 anyway.
 
 Those four angles are kept here as `PREVIOUS_ANGLE_REFERENCE`: they are the
 fixture the contradiction above is reproduced from, and nothing more. The
-*shipped* reference is now the per-slot median of the live camera's three
-aligned-dwell observations (`tests/test_live_camera_reference.py`), and the
-45 slot in particular moved from 40.370 to 44.557 because that earlier window
-was a previously selected non-common dwell - a different choice of frames to
-measure from, **not** evidence that the camera or the rig moved.
+*shipped* reference is the per-slot median of the current 8 mm catcher's three
+aligned-dwell observations (`tests/test_live_camera_reference.py`). These values
+replace the retired large-halo camera projection rather than widening any
+measurement tolerance.
 
 Two separate contracts answer that, and neither of them weakens a threshold:
 
@@ -89,9 +88,9 @@ HAVE_CJK = any(os.path.isfile(p) for p in FONT_CANDIDATES)
 # Per-slot median camera angle over the live camera's three aligned-dwell
 # observations, in nominal-slot order 0 / 45 / 90 / 135. The observations and
 # the median itself are locked in tests/test_live_camera_reference.py.
-SHIPPED_ANGLE_REFERENCE = [177.854, 44.557, 96.570, 137.638]
+SHIPPED_ANGLE_REFERENCE = [16.081, 39.240, 90.579, 134.274]
 # The camera-space offset reference shipped alongside it; used together.
-SHIPPED_OFFSET_REFERENCE = [7.423, 24.675]
+SHIPPED_OFFSET_REFERENCE = [12.624, -3.626]
 # The earlier clip-dwell selection, kept only as the fixture that reproduces
 # the `已對準 conf=0.00` contradiction below. Camera pixels of one camera
 # position either way: replacing it says nothing about the camera having moved.
@@ -192,6 +191,20 @@ def shipped_like_features(rotate_a=0.0, rotate_b=0.0, offset=None, support=900):
     return features_at_reference(SHIPPED_ANGLE_REFERENCE, SHIPPED_OFFSET_REFERENCE,
                                  rotate_a=rotate_a, rotate_b=rotate_b,
                                  offset=offset, support=support)
+
+
+def weak_shipped_reference_features(offset=None, support=900):
+    """Pair means match the shipped reference while each rigid pair disagrees."""
+    angles = {
+        0.0: SHIPPED_ANGLE_REFERENCE[0] + 8.0,
+        90.0: SHIPPED_ANGLE_REFERENCE[2] - 8.0,
+        45.0: SHIPPED_ANGLE_REFERENCE[1] + 8.0,
+        135.0: SHIPPED_ANGLE_REFERENCE[3] - 8.0,
+    }
+    return features_with_arm_angles(
+        angles,
+        offset=tuple(SHIPPED_OFFSET_REFERENCE) if offset is None else offset,
+        support=support)
 
 
 def previous_dwell_features(rotate_a=0.0, rotate_b=0.0, offset=None, support=900):
@@ -328,14 +341,12 @@ class TestArmReferenceAnglesConfig(unittest.TestCase):
         self.assertEqual(list(DEFAULT_CONFIG["arm_reference_angles_deg"]),
                          [float(a) for a in NOMINAL_ARM_ANGLES])
 
-    def test_the_shipped_config_carries_the_measured_camera_angles(self):
+    def test_fixed_shipped_profile_uses_nominal_non_adjustable_angles(self):
         data = shipped_json()
-        self.assertIn("arm_reference_angles_deg", data)
+        self.assertIs(data["adjustable_crosses"], False)
+        self.assertIsNotNone(data["fixed_intersection_px"])
         self.assertEqual([float(v) for v in data["arm_reference_angles_deg"]],
-                         SHIPPED_ANGLE_REFERENCE)
-        loaded = load_config(path=SHIPPED_PATH)["arm_reference_angles_deg"]
-        for got, want in zip(loaded, SHIPPED_ANGLE_REFERENCE):
-            self.assertAlmostEqual(got, want, places=6)
+                         [0.0, 45.0, 90.0, 135.0])
 
     def test_the_reference_is_four_finite_floats(self):
         value = load_config(overrides={"arm_reference_angles_deg": [0, 45, 90, 135]}
@@ -689,8 +700,8 @@ class TestConfidenceFloorRefusesToClaimAlignment(unittest.TestCase):
 
     def test_the_floor_keeps_the_measurement_it_refused_to_judge(self):
         """The offset was measured; hiding it would lose the evidence."""
-        features = shipped_like_features()
-        diag = diagnose(features, cfg(offset_reference_px=list(SHIPPED_OFFSET_REFERENCE)),
+        features = weak_shipped_reference_features()
+        diag = diagnose(features, ref_cfg(),
                         stable_streak=9)
         self.assertEqual(diag.reason, "low_confidence")
         self.assertIsNotNone(diag.raw_offset_px)
@@ -758,9 +769,7 @@ class TestTrackerResetsOnLowConfidence(unittest.TestCase):
         configuration = ref_cfg(stable_frames=3)
         tracker = AlignmentTracker(configuration)
         good = shipped_like_features()
-        weak = features_with_arm_angles(
-            {0.0: 8.0, 90.0: 90.0 - 8.0, 45.0: 45.0 + 8.0, 135.0: 135.0 - 8.0},
-            offset=tuple(SHIPPED_OFFSET_REFERENCE))
+        weak = weak_shipped_reference_features()
         self.assertEqual([tracker.update(good).status for _ in range(3)],
                          ["adjusting", "adjusting", "aligned"])
         refused = tracker.update(weak)
@@ -772,9 +781,7 @@ class TestTrackerResetsOnLowConfidence(unittest.TestCase):
     def test_a_streak_cannot_accumulate_through_low_confidence_frames(self):
         configuration = ref_cfg(stable_frames=3)
         tracker = AlignmentTracker(configuration)
-        weak = features_with_arm_angles(
-            {0.0: 8.0, 90.0: 90.0 - 8.0, 45.0: 45.0 + 8.0, 135.0: 135.0 - 8.0},
-            offset=tuple(SHIPPED_OFFSET_REFERENCE))
+        weak = weak_shipped_reference_features()
         for _ in range(10):
             diag = tracker.update(weak)
             self.assertEqual(diag.status, "undetermined")
@@ -863,8 +870,8 @@ class TestContractPublishesTheCorrectedAngles(unittest.TestCase):
             self.assertIsNone(stale[key], key)
 
     def test_a_low_confidence_snapshot_publishes_the_refusal_and_its_reason(self):
-        configuration = cfg(offset_reference_px=list(SHIPPED_OFFSET_REFERENCE))
-        snap = store_for(configuration, shipped_like_features()).snapshot()
+        configuration = ref_cfg()
+        snap = store_for(configuration, weak_shipped_reference_features()).snapshot()
         self.assertEqual(snap["status"], "undetermined")
         self.assertEqual(snap["status_text"], "追蹤中")
         self.assertEqual(snap["diagnostics"]["reason"], "low_confidence")
@@ -1047,7 +1054,7 @@ class TestReadmeDocumentsTheAngleReference(unittest.TestCase):
 
     def test_readme_names_the_key_and_the_four_shipped_values(self):
         self.assertIn("arm_reference_angles_deg", self.readme)
-        for value in ("177.854", "44.557", "96.570", "137.638"):
+        for value in ("16.081", "39.240", "90.579", "134.274"):
             self.assertIn(value, self.readme, value)
 
     def test_readme_states_how_the_reference_must_be_obtained(self):

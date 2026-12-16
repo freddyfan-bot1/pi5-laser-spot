@@ -42,8 +42,13 @@ from typing import Any, Dict, List, Optional
 
 import cv2
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "detector"))
-sys.path.insert(0, "/opt/pi5-laser-spot/detector")
+REPO_DETECTOR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "detector")
+if os.path.isdir(REPO_DETECTOR):
+    sys.path.insert(0, REPO_DETECTOR)
+else:
+    # Preserve support for copying only this CLI onto the deployment Pi.
+    sys.path.insert(0, "/opt/pi5-laser-spot/detector")
 
 from laser_config import load_config  # noqa: E402
 from laser_main import FrameProcessor, prepare_processing_frame  # noqa: E402

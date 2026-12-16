@@ -125,6 +125,19 @@ class TestValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_config(overrides={"min_spot_area_px": 500, "max_spot_area_px": 100})
 
+    def test_fixed_spot_neighbourhood_radius_has_a_default_and_is_validated(self):
+        # Configs written before the key existed must still load, and the
+        # shipped profile inherits the default rather than re-stating it.
+        self.assertAlmostEqual(DEFAULT_CONFIG["fixed_spot_neighbourhood_radius_px"], 60.0)
+        self.assertAlmostEqual(
+            load_config(path=SHIPPED)["fixed_spot_neighbourhood_radius_px"], 60.0)
+        self.assertAlmostEqual(
+            load_config(overrides={"fixed_spot_neighbourhood_radius_px": 45})[
+                "fixed_spot_neighbourhood_radius_px"], 45.0)
+        for value in (0, -1.0, float("nan"), float("inf")):
+            with self.assertRaises(ValueError, msg=str(value)):
+                load_config(overrides={"fixed_spot_neighbourhood_radius_px": value})
+
     def test_roi_is_still_supported_for_the_screen_region(self):
         cfg = load_config(overrides={"roi": [10, 20, 300, 200]})
         self.assertEqual(cfg["roi"], [10, 20, 300, 200])

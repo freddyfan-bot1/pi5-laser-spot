@@ -172,21 +172,23 @@ class TestDetectorConfigFile(unittest.TestCase):
         self.assertLess(cfg["analysis_fps"], cfg["output_fps"],
                         "analysis must be decimated below the publish rate")
 
-    def test_shipped_config_carries_the_relaxed_arm_vote_profile(self):
-        """0.40 is explicit and tied to the fixed live replay evidence.
+    def test_shipped_config_carries_the_small_target_arm_profile(self):
+        """0.25 is explicit and tied to the current 8 mm live replay evidence.
 
-        On `evidence/webrtc-square-20261202/baseline/cam-22s.mp4` at 5 fps,
-        the current ROI and 0.48 measured 51/108 samples. The expanded ROI and
-        0.40 measured 72/108; all 36 remaining refusals were arms_incomplete.
+        On the 34.67 s 8 mm catcher replay captured on 2026-12-15 at 5 fps,
+        the retired profile measured 3/174 samples. The bounded small-target
+        profile measured 138/174, including 27/28 repeated centre-dwell samples.
         These are detector-decision counts without ground truth, not accuracy.
         """
         data = json.loads(read("config/detector.json"))
         self.assertIn("arm_min_votes_frac", data,
                       "the profile must be shipped explicitly, not inherited")
-        self.assertAlmostEqual(data["arm_min_votes_frac"], 0.40)
+        self.assertAlmostEqual(data["arm_min_votes_frac"], 0.25)
+        self.assertAlmostEqual(data["arm_rel_threshold"], 0.25)
+        self.assertAlmostEqual(data["arm_spot_exclusion_scale"], 0.80)
 
         cfg = load_config(path=os.path.join(ROOT, "config/detector.json"))
-        self.assertAlmostEqual(cfg["arm_min_votes_frac"], 0.40)
+        self.assertAlmostEqual(cfg["arm_min_votes_frac"], 0.25)
         # The frame the counts above were measured in. If any of these move the
         # measured/aligned counts are no longer comparable to the ones quoted.
         self.assertAlmostEqual(cfg["arm_search_margin_px"], 45.0)

@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ir_synth  # noqa: E402
 from laser_config import load_config  # noqa: E402
 from laser_features import (  # noqa: E402
-    FEATURE_REASONS, NOMINAL_ARM_ANGLES, FrameFeatures, measure_features,
+    FEATURE_REASONS, NOMINAL_ARM_ANGLES, FeatureAnalyzer, FrameFeatures, measure_features,
 )
 
 CENTER = (320.0, 180.0)
@@ -229,6 +229,185 @@ class TestInsufficientFeatures(unittest.TestCase):
         self.assertIsNone(features.spot)
 
 
+class TestColourAwareSpot(unittest.TestCase):
+    def test_green_excess_ignores_a_larger_gray_receiver(self):
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        yy, xx = np.ogrid[:360, :640]
+        receiver = (xx - CENTER[0]) ** 2 + (yy - CENTER[1]) ** 2 <= 110 ** 2
+        frame[receiver] = (110, 110, 110)
+        expected = (CENTER[0] + 24.0, CENTER[1] - 12.0)
+        green = (xx - expected[0]) ** 2 + (yy - expected[1]) ** 2 <= 25 ** 2
+        frame[green] = (25, 245, 80)
+
+        features = measure_features(
+            frame,
+            cfg(spot_color_mode="green_excess", spot_green_excess_min=40.0),
+        )
+
+        self.assertIsNotNone(features.spot)
+        self.assertAlmostEqual(features.spot[0], expected[0], delta=1.0)
+        self.assertAlmostEqual(features.spot[1], expected[1], delta=1.0)
+        self.assertLess(features.spot_area_px, 3000.0)
+
+    def test_green_excess_spot_is_the_union_of_petals_split_by_the_fixed_separators(self):
+        """The fixed 米 separators cut one glow into eight petals.
+
+        Evidence: the 2026-12-16 current-view /cam recording splits the green
+        return into up to 8 components (largest 186-1160 px of a ~1465 px
+        union); the largest-component rule hopped between petals by ~30 px
+        inside a single aligned dwell. The spot is the whole green return.
+        """
+        yy, xx = np.ogrid[:360, :640]
+        for offset in ((0.0, 0.0), (14.0, -9.0), (-11.0, 6.0)):
+            with self.subTest(offset=offset):
+                frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+                receiver = (xx - CENTER[0]) ** 2 + (yy - CENTER[1]) ** 2 <= 110 ** 2
+                frame[receiver] = (165, 168, 164)
+                disc_c = (CENTER[0] + offset[0], CENTER[1] + offset[1])
+                disc = (xx - disc_c[0]) ** 2 + (yy - disc_c[1]) ** 2 <= 24 ** 2
+                frame[disc] = (25, 245, 80)
+                for angle, width in ((0.0, 6.0), (90.0, 6.0), (45.0, 3.0), (135.0, 3.0)):
+                    th = np.radians(angle)
+                    band = np.abs(-(xx - CENTER[0]) * np.sin(th)
+                                  + (yy - CENTER[1]) * np.cos(th)) <= width / 2.0
+                    frame[disc & band] = (165, 168, 164)
+                green = (frame[:, :, 1].astype(int)
+                         - np.maximum(frame[:, :, 0], frame[:, :, 2]).astype(int)) >= 40
+                gys, gxs = np.nonzero(green)
+                expected = (float(gxs.mean()), float(gys.mean()))
+
+                features = measure_features(
+                    frame, cfg(spot_color_mode="green_excess", spot_green_excess_min=40.0,
+                               fixed_intersection_px=list(CENTER)))
+
+                self.assertIsNotNone(features.spot, features.reason)
+                self.assertAlmostEqual(features.spot[0], expected[0], delta=0.5)
+                self.assertAlmostEqual(features.spot[1], expected[1], delta=0.5)
+                self.assertGreater(features.spot_area_px, 0.9 * len(gxs))
+
+    @staticmethod
+    def _petal_target_with_distant_green(spot_offset, distant_centre):
+        """Eight-petal green return near CENTER plus one unrelated green blob.
+
+        Returns the frame and the petals-only green pixels, which are what the
+        spot must be measured from.
+        """
+        yy, xx = np.ogrid[:360, :640]
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        receiver = (xx - CENTER[0]) ** 2 + (yy - CENTER[1]) ** 2 <= 110 ** 2
+        frame[receiver] = (165, 168, 164)
+        disc_c = (CENTER[0] + spot_offset[0], CENTER[1] + spot_offset[1])
+        disc = (xx - disc_c[0]) ** 2 + (yy - disc_c[1]) ** 2 <= 24 ** 2
+        frame[disc] = (25, 245, 80)
+        for angle, width in ((0.0, 6.0), (90.0, 6.0), (45.0, 3.0), (135.0, 3.0)):
+            th = np.radians(angle)
+            band = np.abs(-(xx - CENTER[0]) * np.sin(th)
+                          + (yy - CENTER[1]) * np.cos(th)) <= width / 2.0
+            frame[disc & band] = (165, 168, 164)
+        petals = (frame[:, :, 1].astype(int)
+                  - np.maximum(frame[:, :, 0], frame[:, :, 2]).astype(int)) >= 40
+        distant = ((xx - distant_centre[0]) ** 2 + (yy - distant_centre[1]) ** 2
+                   <= 16 ** 2)
+        frame[distant] = (25, 245, 80)
+        return frame, petals
+
+    def test_fixed_intersection_green_spot_ignores_a_distant_unrelated_green_component(self):
+        """Only green reaching the calibrated 米 neighbourhood is the laser return.
+
+        The union-of-petals rule must not union a green object elsewhere in the
+        ROI: it would drag the centroid toward it and inflate the area. The
+        fixed centre is in full processing-frame pixels while the spot is
+        measured in ROI-local pixels, so a non-zero ROI origin is exercised too.
+        """
+        distant_centre = (CENTER[0] + 170.0, CENTER[1] - 110.0)
+        for roi in (None, [100, 40, 460, 300]):
+            for spot_offset in ((0.0, 0.0), (14.0, -9.0), (-11.0, 6.0)):
+                with self.subTest(roi=roi, spot_offset=spot_offset):
+                    frame, petals = self._petal_target_with_distant_green(
+                        spot_offset, distant_centre)
+                    gys, gxs = np.nonzero(petals)
+                    expected = (float(gxs.mean()), float(gys.mean()))
+
+                    features = measure_features(
+                        frame, cfg(roi=roi, spot_color_mode="green_excess",
+                                   spot_green_excess_min=40.0,
+                                   fixed_intersection_px=list(CENTER)))
+
+                    self.assertTrue(features.measured, features.reason)
+                    self.assertAlmostEqual(features.spot[0], expected[0], delta=0.5)
+                    self.assertAlmostEqual(features.spot[1], expected[1], delta=0.5)
+                    # No inflation by the distant blob, no petal lost either.
+                    self.assertLessEqual(features.spot_area_px, 1.02 * len(gxs))
+                    self.assertGreater(features.spot_area_px, 0.9 * len(gxs))
+
+    def test_temporal_analyzer_applies_the_same_fixed_neighbourhood(self):
+        frame, petals = self._petal_target_with_distant_green(
+            (14.0, -9.0), (CENTER[0] + 170.0, CENTER[1] - 110.0))
+        gys, gxs = np.nonzero(petals)
+        analyzer = FeatureAnalyzer(cfg(roi=[100, 40, 460, 300],
+                                       spot_color_mode="green_excess",
+                                       spot_green_excess_min=40.0,
+                                       fixed_intersection_px=list(CENTER)))
+        features = analyzer.measure(frame)
+        self.assertTrue(features.measured, features.reason)
+        self.assertAlmostEqual(features.spot[0], float(gxs.mean()), delta=0.5)
+        self.assertAlmostEqual(features.spot[1], float(gys.mean()), delta=0.5)
+        self.assertLessEqual(features.spot_area_px, 1.02 * len(gxs))
+
+    def test_green_spot_entirely_outside_the_fixed_neighbourhood_is_not_a_spot(self):
+        """Fail closed: distant green alone is never reported as the laser."""
+        yy, xx = np.ogrid[:360, :640]
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        far = (xx - (CENTER[0] + 170.0)) ** 2 + (yy - (CENTER[1] - 110.0)) ** 2 <= 16 ** 2
+        frame[far] = (25, 245, 80)
+        features = measure_features(
+            frame, cfg(spot_color_mode="green_excess", spot_green_excess_min=40.0,
+                       fixed_intersection_px=list(CENTER)))
+        self.assertFalse(features.measured)
+        self.assertIsNone(features.spot)
+        self.assertEqual(features.reason, "no_spot")
+
+    def test_luminance_mode_is_not_restricted_by_the_fixed_neighbourhood(self):
+        """Generic luminance behaviour is unchanged: largest bright component."""
+        yy, xx = np.ogrid[:360, :640]
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        near = (xx - CENTER[0]) ** 2 + (yy - CENTER[1]) ** 2 <= 8 ** 2
+        far_c = (CENTER[0] + 170.0, CENTER[1] - 110.0)
+        far = (xx - far_c[0]) ** 2 + (yy - far_c[1]) ** 2 <= 20 ** 2
+        frame[near] = (230, 230, 230)
+        frame[far] = (230, 230, 230)
+        features = measure_features(frame, cfg(fixed_intersection_px=list(CENTER)))
+        self.assertIsNotNone(features.spot, features.reason)
+        self.assertAlmostEqual(features.spot[0], far_c[0], delta=1.0)
+        self.assertAlmostEqual(features.spot[1], far_c[1], delta=1.0)
+
+    def test_fixed_intersection_measures_offset_without_requiring_runtime_arms(self):
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        yy, xx = np.ogrid[:360, :640]
+        receiver = (xx - CENTER[0]) ** 2 + (yy - CENTER[1]) ** 2 <= 110 ** 2
+        frame[receiver] = (110, 110, 110)
+        expected = (CENTER[0] + 24.0, CENTER[1] - 12.0)
+        green = (xx - expected[0]) ** 2 + (yy - expected[1]) ** 2 <= 25 ** 2
+        frame[green] = (25, 245, 80)
+
+        features = measure_features(
+            frame,
+            cfg(
+                spot_color_mode="green_excess",
+                spot_green_excess_min=40.0,
+                fixed_intersection_px=list(CENTER),
+            ),
+        )
+
+        self.assertTrue(features.measured)
+        self.assertIsNone(features.reason)
+        self.assertEqual(features.lines, {})
+        self.assertAlmostEqual(features.intersection[0], CENTER[0], delta=0.01)
+        self.assertAlmostEqual(features.intersection[1], CENTER[1], delta=0.01)
+        self.assertAlmostEqual(features.offset_px[0], 24.0, delta=1.0)
+        self.assertAlmostEqual(features.offset_px[1], -12.0, delta=1.0)
+
+
 class TestLocalArmSearch(unittest.TestCase):
     """The line search must be confined to the lit neighbourhood of the spot.
 
@@ -260,6 +439,23 @@ class TestLocalArmSearch(unittest.TestCase):
         self.assertEqual(sorted(features.lines), [0.0, 45.0, 90.0, 135.0])
         for nominal, fit in features.lines.items():
             self.assertAlmostEqual(fit.error_deg, 0.0, delta=2.0, msg=f"arm {nominal}")
+
+    def test_small_lit_target_keeps_arms_inside_the_spot_available(self):
+        """A small catcher cannot discard its whole bright disc as a washed-out core."""
+        features = measure_features(
+            ir_synth.render_lit_screen(
+                center=self.TRUE_CROSS,
+                halo_radius=18,
+                spot_radius=5,
+                arm_reach=24,
+                line_width=2,
+            ),
+            cfg(arm_rel_threshold=0.25, arm_min_votes_frac=0.25),
+        )
+        self.assertTrue(features.measured, features.reason)
+        self.assertEqual(sorted(features.lines), [0.0, 45.0, 90.0, 135.0])
+        self.assertAlmostEqual(features.intersection[0], self.TRUE_CROSS[0], delta=2.0)
+        self.assertAlmostEqual(features.intersection[1], self.TRUE_CROSS[1], delta=2.0)
 
     def test_offset_is_measured_against_the_screen_pattern(self):
         for dx, dy in ((28.0, -16.0), (-24.0, 19.0), (0.0, 0.0)):
