@@ -520,6 +520,7 @@ there is no ground truth in a recorded clip.
 For a company-internal AI agent deploying this PoC to another network, VLAN,
 site, user account or Raspberry Pi, use the evidence-first handoff contract:
 
+- [`docs/DETECTOR_TUNING.md`](docs/DETECTOR_TUNING.md) — 偵測器參數調整、校正、部署與還原手冊（調參數先讀這份）
 - [`docs/AI_AGENT_DEPLOYMENT_GUIDE.md`](docs/AI_AGENT_DEPLOYMENT_GUIDE.md)
 
 For the current company test target — an NVIDIA mini PC with a USB Webcam and
