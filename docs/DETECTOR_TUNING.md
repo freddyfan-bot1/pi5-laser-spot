@@ -93,12 +93,12 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 
 | 參數 | 目前值 | 作用 / 何時調 | 限制 |
 |---|---|---|---|
-| `offset_tolerance_px` | 4.0 | 偏移在這個距離內才算對準。要收緊就調小（2026-12-18 從 6.0 收到 4.0） | > 0，而且**必須大於 `ring_max_step_px`** |
+| `offset_tolerance_px` | 3.0 | 偏移在這個距離內才算對準。要收緊就調小（2026-12-18：6.0 → 4.0 → 3.0） | > 0，而且**必須大於 `ring_max_step_px`** |
 | `stable_frames` | 3 | 連續幾幀在範圍內才顯示「已對準」（5 fps 下 3 幀約 0.6 秒） | 整數 ≥ 1 |
 | `angle_tolerance_deg` | 2.5 | 十字角度容許值。目前米字固定（`adjustable_crosses=false`），用不到 | (0, 45) |
 | `min_alignment_confidence` | 0.20 | 信心值低於這個就不給結論。這是安全底線，**不是調校旋鈕** | [0, 上限] |
 
-收緊的參考：回中心時的偏移約 ±1 px。容許度設到 3–4 px 都安全；**低於約 2.5 px 時，回中心時可能被誤判成「請調整」**。
+收緊的參考：回中心時校正後的偏移最大約 0.8 px。目前 3.0 已驗證可用；**低於約 2 px 時，回中心時可能被誤判成「請調整」**，要再收緊得先降低光斑和環中心的雜訊。`ring_max_step_px` 不要低於約 1.0（正常每幀變化最大約 0.8 px）。
 
 ### 4.2 校正值
 
@@ -132,7 +132,7 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 | `ring_min_coverage` | 0.80 | 邊緣需覆蓋的比例。環被遮住一部分時會失敗（這是刻意的） |
 | `ring_max_fit_rms_px` | 2.5 | 橢圓擬合誤差上限 |
 | `ring_lock_frames` | 3 | 連續幾幀一致才鎖定 |
-| `ring_max_step_px` | 3.0 | 鎖定後每幀中心最大移動量。**必須小於 `offset_tolerance_px`** |
+| `ring_max_step_px` | 2.0 | 鎖定後每幀中心/軸長的最大變化量。**必須小於 `offset_tolerance_px`**。實測正常每幀變化 < 0.8 px（p99 < 0.5），相機被碰到時會跳約 19 px（這時重新鎖定是正確行為） |
 | `ring_rel_threshold` / `ring_extra_rel_thresholds` | 0.24 / [0.30,0.36] | 舊灰階切割法的門檻（適用於亮環配暗背景） |
 | `ring_edge_fallback` | `true` | 啟用邊緣帶法（真實場景必須開，設 `false` 等於整個關掉） |
 | `ring_edge_contrast_min` | 12.0 | 環帶和兩側的最低灰階對比。場景對比變低、找不到環 → 調低；誤抓其他圓形結構 → 調高 |
@@ -273,7 +273,7 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 ### 7.3 收緊容許度
 
 1. 先用 7.2 試，例如 `--set '{"offset_tolerance_px": 4.0}'`。
-2. 如果要低於 3.0，`ring_max_step_px` 必須一起調小（例如容許度 2.5 配 2.0），否則服務會拒絕啟動。
+2. `ring_max_step_px`（目前 2.0）必須比容許度小，容許度要低於 2.0 時得一起調小，否則服務會拒絕啟動。
 3. 照第 6 節部署並驗收。
 
 ---
@@ -304,5 +304,6 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 | 2026-12-18 09:27 | DP 加速、同心圓中心、綠光背景平面、光斑外形圓、新參數 | c9ce3bc + aa4e014 | `real-scene-target-green-20261218T092720Z` |
 | 2026-12-18 09:40 | `offset_reference_px` 改為 [0, −1.8] | 048f13f | `offset-ref-y-20261218T094021Z` |
 | 2026-12-18 14:46 | `offset_tolerance_px` 6.0 → 4.0 | 1728436 | `tolerance-4px-20261218T144637Z` |
+| 2026-12-18 16:03 | `offset_tolerance_px` 4.0 → 3.0，`ring_max_step_px` 3.0 → 2.0 | 6faf762 | `tolerance-3px-20261218T160323Z` |
 
 之後每次調整都在這張表加一列。
