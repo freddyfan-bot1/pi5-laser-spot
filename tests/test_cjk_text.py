@@ -106,7 +106,7 @@ class TestAsciiFontConfig(unittest.TestCase):
         self.assertEqual(data["output_fps"], 10)
         self.assertEqual(data["analysis_fps"], 5)
         self.assertEqual(data["arm_history_frames"], 2)
-        self.assertEqual(data["offset_tolerance_px"], 4.0)  # tightened 2026-12-18 after the y calibration
+        self.assertEqual(data["offset_tolerance_px"], 3.0)  # tightened 6 -> 4 -> 3 on 2026-12-18 after the y calibration
         self.assertEqual(data["angle_tolerance_deg"], 2.5)
         self.assertEqual(data["min_alignment_confidence"], 0.20)
 
