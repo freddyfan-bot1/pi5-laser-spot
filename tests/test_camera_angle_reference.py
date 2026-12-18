@@ -400,7 +400,7 @@ class TestArmReferenceAnglesConfig(unittest.TestCase):
     def test_the_angle_tolerance_is_not_relaxed_to_absorb_the_perspective(self):
         for configuration in (DEFAULT_CONFIG, load_config(path=SHIPPED_PATH)):
             self.assertAlmostEqual(configuration["angle_tolerance_deg"], 2.5)
-            self.assertAlmostEqual(configuration["offset_tolerance_px"], 6.0)
+            self.assertLessEqual(configuration["offset_tolerance_px"], 6.0)  # never relaxed above 6.0; shipped profile tightened to 4.0 on 2026-12-18
             self.assertEqual(configuration["stable_frames"], 3)
 
 

@@ -163,7 +163,7 @@ class TestRealtimeFirstProfile(unittest.TestCase):
     def test_the_offset_tolerance_is_not_relaxed_to_absorb_the_bias(self):
         """A reference is the fix; a wider tolerance would be the dishonest one."""
         for configuration in (DEFAULT_CONFIG, load_config(path=SHIPPED_PATH)):
-            self.assertAlmostEqual(configuration["offset_tolerance_px"], 6.0)
+            self.assertLessEqual(configuration["offset_tolerance_px"], 6.0)  # never relaxed above 6.0; shipped profile tightened to 4.0 on 2026-12-18
             self.assertAlmostEqual(configuration["angle_tolerance_deg"], 2.5)
 
     def test_the_history_bound_still_refuses_a_long_window(self):

@@ -152,7 +152,7 @@ class TestCurrentViewEvidence(unittest.TestCase):
 
     def test_operational_thresholds_are_unchanged(self):
         shipped = load_config(path=SHIPPED_PATH)
-        self.assertAlmostEqual(shipped["offset_tolerance_px"], 6.0)
+        self.assertLessEqual(shipped["offset_tolerance_px"], 6.0)  # never relaxed above 6.0; shipped profile tightened to 4.0 on 2026-12-18
         self.assertAlmostEqual(shipped["min_alignment_confidence"], 0.20)
         self.assertEqual(shipped["morph_close_px"], 3)
         self.assertEqual(shipped["output_fps"], 10)

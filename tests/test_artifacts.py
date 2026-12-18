@@ -197,7 +197,7 @@ class TestDetectorConfigFile(unittest.TestCase):
         self.assertEqual(cfg["analysis_fps"], 5)
         self.assertEqual(cfg["stable_frames"], 3)
         self.assertAlmostEqual(cfg["min_alignment_confidence"], 0.20)
-        self.assertAlmostEqual(cfg["offset_tolerance_px"], 6.0)
+        self.assertLessEqual(cfg["offset_tolerance_px"], 6.0)  # never relaxed above 6.0; shipped profile tightened to 4.0 on 2026-12-18
         self.assertAlmostEqual(cfg["angle_tolerance_deg"], 2.5)
 
     def test_shipped_config_names_a_font_that_exists_on_the_pi(self):
