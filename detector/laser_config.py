@@ -306,6 +306,15 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # offset already sits near the tolerance edge; it only bounds the step.
     "ring_lock_frames": 3,
     "ring_max_step_px": 3.0,
+    # Edge-band fallback, tried only when no gray-cut contour passes. A real
+    # scene (2026-12-18 photo-scene /cam, 30 frames) shows the silver ring as a
+    # DARK band (~80-96) between a bright receiver face (~165) and a bright
+    # surround (~108-120): every cut merges it into the scene (30/30
+    # ring_partial). The two band edges are traced as closed paths in polar
+    # coordinates and must pass the SAME gates above, plus two-sided band
+    # contrast on >= 36 of 72 rays and concentric inner/outer fits. Measured
+    # 30/30 with centre std 0.05 px. False = contour path only.
+    "ring_edge_fallback": True,
     "rtsp_transport": "tcp",
     "encoder": "libx264",
     "bitrate": "800k",
@@ -617,6 +626,8 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("ring_lock_frames must be within 1..10")
     if cfg["ring_max_step_px"] <= 0.0:
         raise ValueError("ring_max_step_px must be > 0")
+    if not isinstance(cfg["ring_edge_fallback"], bool):
+        raise ValueError("ring_edge_fallback must be a boolean")
     if mode == "silver_ring" and not cfg["ring_max_step_px"] < cfg["offset_tolerance_px"]:
         # Only the ring lock uses the step; legacy modes keep their tolerances.
         raise ValueError("ring_max_step_px must be below offset_tolerance_px in silver_ring mode")

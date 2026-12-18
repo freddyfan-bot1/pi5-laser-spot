@@ -802,6 +802,15 @@ def measure_ring(gray: np.ndarray, color: Optional[np.ndarray], exposure: Exposu
         if index == 0:
             base_reason = why
         passing.extend(fits)
+    if not passing and cfg.get("ring_edge_fallback", True):
+        # No gray cut isolates the ring (e.g. a band against a bright real
+        # scene): try the edge band, under the same gates.
+        passing, edge_reason = _fit_ring_by_edges(gray, near_green, origin, cfg)
+        if not passing and base_reason in ("ring_partial", "ring_not_found") \
+                and edge_reason is not None:
+            # The contour path saw nothing ring-like; the band's refusal is
+            # the more specific reason.
+            base_reason = edge_reason
     if not passing:
         return None, base_reason
     return _outer_ring_identity(passing, float(cfg["ring_max_step_px"]),
@@ -992,6 +1001,330 @@ def _gate_contour(contour: np.ndarray, gray: np.ndarray, green: Optional[np.ndar
         rms_px=rms, coverage=coverage, in_roi=in_roi, support_px=int(used.shape[0]),
         threshold=cut, quality=quality,
     ), None
+
+
+# ---------------------------------------------------------------------------
+# Edge-band fallback (`ring_edge_fallback`). A real scene shows the silver ring
+# as a band between two concentric edges whose polarity depends on the scene
+# (photo-scene /cam: a DARK band between a bright face and a bright surround).
+# Each Hough seed is unwrapped to polar (angle x radius); the band's two edges
+# are traced as closed max-gradient paths (one radius per angle, bounded
+# radial step), fitted as ellipses and gated with the same ring gates.
+# ---------------------------------------------------------------------------
+_RING_EDGE_COLUMNS = 120          # polar angle samples (3 deg)
+_RING_EDGE_STEP_PX = 0.5          # polar radial step
+_RING_EDGE_MAX_JUMP = 2           # radial steps between neighbouring columns
+_RING_EDGE_MIN_GRAD = 2.0         # gray/px on the blurred profile
+_RING_EDGE_INLIER_PX = 1.5        # edge column supports a fit within this
+_RING_EDGE_MIN_INLIERS = 12
+_RING_EDGE_BAND_MIN_PX = 3.0
+_RING_EDGE_BAND_MAX_FRACTION = 0.45   # of the seed radius
+_RING_EDGE_CONTRAST_MIN = 12.0    # band vs EACH side, gray
+_RING_EDGE_SIDE_NEAR_PX = 3.0
+_RING_EDGE_SIDE_FAR_PX = 8.0
+_RING_EDGE_SEEDS = 3
+# A band is inner structure if an edge of the OPPOSITE polarity to its outer
+# edge (the band's surround ending again) closes round it, from 1 px outside,
+# on at least this fraction of the 72 sectors within the RMS gate. Partial on
+# purpose: an outer rim merged with haze on one side must still disqualify.
+_RING_EDGE_ENCLOSING_START_PX = 1.0
+_RING_EDGE_ENCLOSING_COVERAGE = 0.50
+_RING_EDGE_REFINES = 2
+_RING_EDGE_HOUGH_CANNY = 100
+_RING_EDGE_HOUGH_VOTES = 30
+
+
+def _closed_paths(cost: np.ndarray) -> np.ndarray:
+    """Max-sum closed path through each (columns x radii) cost image of a
+    batch: one radius index per column, at most `_RING_EDGE_MAX_JUMP` between
+    neighbouring columns. Two laps; the second lap's path is returned, so the
+    result does not depend on where the scan starts."""
+    batch, columns, n = cost.shape
+    jump = _RING_EDGE_MAX_JUMP
+    offsets = np.arange(-jump, jump + 1)
+    pad = np.full((batch, jump), -np.inf, dtype=np.float64)
+    score = cost[:, 0].astype(np.float64)
+    back = np.zeros((2 * columns, batch, n), dtype=np.int8)
+    rows = np.arange(batch)[:, None]
+    cols = np.arange(n)[None, :]
+    for k in range(1, 2 * columns):
+        ext = np.concatenate([pad, score, pad], axis=1)
+        stack = np.stack([ext[:, jump + o: jump + o + n] for o in offsets])
+        pick = np.argmax(stack, axis=0)
+        score = stack[pick, rows, cols] + cost[:, k % columns]
+        back[k] = offsets[pick]
+    index = np.empty((batch, 2 * columns), dtype=np.int64)
+    index[:, -1] = np.argmax(score, axis=1)
+    for k in range(2 * columns - 1, 0, -1):
+        index[:, k - 1] = index[:, k] + back[k, np.arange(batch), index[:, k]]
+    return index[:, columns:]
+
+
+def _subpixel_radius(cost: np.ndarray, index: np.ndarray) -> np.ndarray:
+    """Parabolic peak refinement of one path, in radial samples."""
+    rows = np.arange(index.shape[0])
+    i = np.clip(index, 1, cost.shape[1] - 2)
+    a, b, c = cost[rows, i - 1], cost[rows, i], cost[rows, i + 1]
+    den = a - 2.0 * b + c
+    safe = np.where(den < 0.0, den, -1.0)
+    return i + np.clip(np.where(den < 0.0, 0.5 * (a - c) / safe, 0.0), -0.5, 0.5)
+
+
+def _ellipse_residuals(points: np.ndarray, ellipse) -> Tuple[np.ndarray, np.ndarray]:
+    """Signed radial distance of each point to the ellipse (as `_gate_contour`
+    measures it) and its 72-sector index."""
+    (cx, cy), (axis_u, axis_v), angle = ellipse
+    t = math.radians(angle)
+    dx, dy = points[:, 0] - cx, points[:, 1] - cy
+    u = dx * math.cos(t) + dy * math.sin(t)
+    v = -dx * math.sin(t) + dy * math.cos(t)
+    nu, nv = u / (axis_u / 2.0), v / (axis_v / 2.0)
+    norm = np.sqrt(nu * nu + nv * nv)
+    dist = np.hypot(u, v) * (1.0 - 1.0 / np.maximum(norm, 1e-9))
+    sectors = np.floor((np.arctan2(nv, nu) + math.pi) / (2.0 * math.pi) * _RING_SECTORS)
+    return dist, sectors.astype(int) % _RING_SECTORS
+
+
+def _inlier_ellipse(points: np.ndarray, valid: np.ndarray):
+    """Ellipse through the edge columns that agree with it to within
+    `_RING_EDGE_INLIER_PX`, refitted until the inlier set is stable. Returns
+    (ellipse, inliers, rms, coverage) or None."""
+    keep = valid.copy()
+    for _ in range(4):
+        if int(keep.sum()) < _RING_EDGE_MIN_INLIERS:
+            return None
+        ellipse = cv2.fitEllipse(points[keep].astype(np.float32))
+        if not all(math.isfinite(v) for v in (*ellipse[0], *ellipse[1], ellipse[2])) \
+                or min(ellipse[1]) <= 0.0:
+            return None
+        dist, _ = _ellipse_residuals(points, ellipse)
+        new = valid & (np.abs(dist) <= _RING_EDGE_INLIER_PX)
+        if np.array_equal(new, keep):
+            break
+        keep = new
+    if int(keep.sum()) < _RING_EDGE_MIN_INLIERS:
+        return None
+    ellipse = cv2.fitEllipse(points[keep].astype(np.float32))
+    dist, sectors = _ellipse_residuals(points[keep], ellipse)
+    rms = float(np.sqrt(np.mean(dist * dist)))
+    coverage = float(np.unique(sectors).size) / _RING_SECTORS
+    return ellipse, keep, rms, coverage
+
+
+def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
+                  cx: float, cy: float, radius: float,
+                  max_rms: float) -> Optional[Dict[str, Any]]:
+    """Best two-edge band around one seed, over both band polarities and both
+    anchors (inner edge traced first, or outer first). None if no pair fits.
+    `enclosed` says an opposite-polarity ellipse edge closes round the band
+    (see `_RING_EDGE_ENCLOSING_COVERAGE`): the band is then inner structure
+    (a groove round a receiver face), not the outer ring."""
+    height, width = blur.shape
+    step = _RING_EDGE_STEP_PX
+    radii = np.arange(max(4.0, 0.5 * radius), 1.5 * radius, step)
+    n = radii.size
+    theta = np.linspace(0.0, 2.0 * math.pi, _RING_EDGE_COLUMNS, endpoint=False)
+    cos_t, sin_t = np.cos(theta), np.sin(theta)
+    xs = (cx + np.outer(cos_t, radii)).astype(np.float32)
+    ys = (cy + np.outer(sin_t, radii)).astype(np.float32)
+    inside = (xs >= 0) & (xs <= width - 1) & (ys >= 0) & (ys <= height - 1)
+    profile = cv2.remap(blur, xs, ys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    grad = np.gradient(profile.astype(np.float64), step, axis=1)
+    grad[~inside] = 0.0
+    rising, falling = np.maximum(grad, 0.0), np.maximum(-grad, 0.0)
+    columns = np.arange(_RING_EDGE_COLUMNS)
+    cumulative = np.concatenate([np.zeros((_RING_EDGE_COLUMNS, 1)),
+                                 np.cumsum(profile, axis=1, dtype=np.float64)], axis=1)
+    known = np.concatenate([np.zeros((_RING_EDGE_COLUMNS, 1)),
+                            np.cumsum(inside, axis=1)], axis=1)
+
+    def mean_between(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+        a = np.clip(np.round((lo - radii[0]) / step).astype(int), 0, n)
+        b = np.clip(np.round((hi - radii[0]) / step).astype(int), 0, n)
+        count = b - a
+        full = (known[columns, b] - known[columns, a]) == count
+        mean = (cumulative[columns, b] - cumulative[columns, a]) / np.maximum(count, 1)
+        return np.where((count >= 3) & full, mean, np.nan)
+
+    index = np.arange(n)[None, :]
+    band_min = _RING_EDGE_BAND_MIN_PX / step
+    band_max = _RING_EDGE_BAND_MAX_FRACTION * radius / step
+    # polarity +1: band darker than both sides (inner edge falls, outer rises)
+    first = _closed_paths(np.stack([falling, rising]))
+    combos = []          # (polarity, inner cost, outer cost, anchored idx, anchor is inner)
+    for polarity, inner_cost, outer_cost, anchor_in, anchor_out in (
+            (1, falling, rising, first[0], first[1]),
+            (-1, rising, falling, first[1], first[0])):
+        lo = anchor_in[:, None] + band_min
+        hi = anchor_in[:, None] + band_max
+        combos.append((polarity, inner_cost, outer_cost, anchor_in, True,
+                       np.where((index >= lo) & (index <= hi), outer_cost, 0.0)))
+        lo = anchor_out[:, None] - band_max
+        hi = anchor_out[:, None] - band_min
+        combos.append((polarity, inner_cost, outer_cost, anchor_out, False,
+                       np.where((index >= lo) & (index <= hi), inner_cost, 0.0)))
+    second = _closed_paths(np.stack([c[5] for c in combos]))
+    best = None
+    for (polarity, inner_cost, outer_cost, anchored, anchor_inner, masked), other in zip(
+            combos, second):
+        if anchor_inner:
+            i_in, i_out = anchored, other
+            r_in = radii[0] + _subpixel_radius(inner_cost, i_in) * step
+            r_out = radii[0] + _subpixel_radius(masked, i_out) * step
+        else:
+            i_in, i_out = other, anchored
+            r_in = radii[0] + _subpixel_radius(masked, i_in) * step
+            r_out = radii[0] + _subpixel_radius(outer_cost, i_out) * step
+        strong = ((inner_cost[columns, i_in] > _RING_EDGE_MIN_GRAD)
+                  & (outer_cost[columns, i_out] > _RING_EDGE_MIN_GRAD)
+                  & (r_out - r_in >= _RING_EDGE_BAND_MIN_PX))
+        inner_pts = np.c_[cx + r_in * cos_t, cy + r_in * sin_t]
+        outer_pts = np.c_[cx + r_out * cos_t, cy + r_out * sin_t]
+        if near_green is not None:
+            # Green may remove edge support, never add it.
+            for pts in (inner_pts, outer_pts):
+                px = np.clip(np.rint(pts[:, 0]).astype(int), 0, width - 1)
+                py = np.clip(np.rint(pts[:, 1]).astype(int), 0, height - 1)
+                strong &= near_green[py, px] == 0
+        outer = _inlier_ellipse(outer_pts, strong)
+        inner = _inlier_ellipse(inner_pts, strong)
+        if outer is None or inner is None:
+            continue
+        mid = 0.5 * (r_in + r_out)
+        wide = r_out - r_in >= 2.0 * _RING_EDGE_SIDE_NEAR_PX + 1.0
+        band_mean = np.where(wide, mean_between(r_in + 1.5, r_out - 1.5),
+                             mean_between(mid - 1.5, mid + 1.5))
+        in_mean = mean_between(r_in - _RING_EDGE_SIDE_FAR_PX, r_in - _RING_EDGE_SIDE_NEAR_PX)
+        out_mean = mean_between(r_out + _RING_EDGE_SIDE_NEAR_PX, r_out + _RING_EDGE_SIDE_FAR_PX)
+        with np.errstate(invalid="ignore"):
+            contrast = (strong & (polarity * (in_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN)
+                        & (polarity * (out_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN))
+        rays = int(np.unique(columns[contrast] * _RING_EXTERIOR_RAYS
+                             // _RING_EDGE_COLUMNS).size)
+        edge_level = 0.5 * (band_mean + out_mean)
+        candidate = {
+            "outer": outer, "inner": inner, "polarity": polarity, "contrast_rays": rays,
+            "r_out": r_out,
+            "level": float(np.nanmedian(edge_level[outer[1]])) if np.any(
+                np.isfinite(edge_level[outer[1]])) else 0.0,
+        }
+        rank = (min(outer[3], inner[3]), rays, -outer[2])
+        if best is None or rank > best[0]:
+            best = (rank, candidate)
+    if best is None:
+        return None
+    band = best[1]
+    # Dark band: its outer edge rises, so the surround ending is a FALL.
+    edge = falling if band["polarity"] > 0 else rising
+    start = (band["r_out"][:, None] + _RING_EDGE_ENCLOSING_START_PX - radii[0]) / step
+    beyond = np.where(index >= start, edge, 0.0)
+    path = _closed_paths(beyond[None])[0]
+    r_enc = radii[0] + _subpixel_radius(beyond, path) * step
+    support = (beyond[columns, path] > _RING_EDGE_MIN_GRAD) & inside[columns, path]
+    enclosing = _inlier_ellipse(np.c_[cx + r_enc * cos_t, cy + r_enc * sin_t], support)
+    band["enclosed"] = bool(enclosing is not None
+                            and enclosing[3] >= _RING_EDGE_ENCLOSING_COVERAGE
+                            and enclosing[2] <= max_rms)
+    return band
+
+
+def _gate_band(band: Dict[str, Any], width: int, height: int, origin: Tuple[int, int],
+               cfg: Dict[str, Any]) -> Tuple[Optional[RingFit], Optional[str]]:
+    """The ring gates on one edge band, in `_gate_contour`'s order."""
+    min_coverage = float(cfg["ring_min_coverage"])
+    (cx, cy), (axis_u, axis_v), angle = band["outer"][0]
+    outer_rms, outer_cov = band["outer"][2], band["outer"][3]
+    inner_ellipse, inner_rms, inner_cov = band["inner"][0], band["inner"][2], band["inner"][3]
+    t = math.radians(angle)
+    s = np.linspace(0.0, 2.0 * math.pi, _RING_ROI_SAMPLES, endpoint=False)
+    ex = cx + axis_u / 2.0 * np.cos(s) * math.cos(t) - axis_v / 2.0 * np.sin(s) * math.sin(t)
+    ey = cy + axis_u / 2.0 * np.cos(s) * math.sin(t) + axis_v / 2.0 * np.sin(s) * math.cos(t)
+    in_roi = float(np.mean((ex >= 0) & (ex <= width - 1) & (ey >= 0) & (ey <= height - 1)))
+    centre_inside = 0.0 <= cx <= width - 1 and 0.0 <= cy <= height - 1
+    coverage = min(outer_cov, inner_cov)
+    if not centre_inside or coverage < min_coverage or in_roi < min_coverage:
+        return None, "ring_partial"
+    minor, major = sorted((float(axis_u), float(axis_v)))
+    if (minor < float(cfg["ring_min_axis_px"]) or major > float(cfg["ring_max_axis_px"])
+            or minor / major < float(cfg["ring_min_axis_ratio"])):
+        return None, "ring_implausible"
+    max_rms = float(cfg["ring_max_fit_rms_px"])
+    if max(outer_rms, inner_rms) > max_rms:
+        return None, "ring_poor_fit"
+    outer_fit = RingFit(centre=(float(cx), float(cy)), axes=(float(axis_u), float(axis_v)),
+                        angle_deg=float(angle), rms_px=outer_rms, coverage=coverage,
+                        in_roi=in_roi, support_px=int(band["outer"][1].sum()),
+                        threshold=band["level"], quality=0.0)
+    inner_fit = RingFit(centre=(float(inner_ellipse[0][0]), float(inner_ellipse[0][1])),
+                        axes=(float(inner_ellipse[1][0]), float(inner_ellipse[1][1])),
+                        angle_deg=float(inner_ellipse[2]), rms_px=inner_rms,
+                        coverage=inner_cov, in_roi=1.0, support_px=0, threshold=0.0,
+                        quality=0.0)
+    # One physical OUTER ring: no complete ellipse edge outside it, concentric
+    # edges, the inner one inside the outer one, and the band contrasted
+    # against BOTH sides on enough rays.
+    if (band["enclosed"]
+            or math.dist(outer_fit.centre, inner_fit.centre) > float(cfg["ring_max_step_px"])
+            or not _ellipse_inside(inner_fit, outer_fit, max_rms)
+            or band["contrast_rays"] < _RING_MIN_DARK_RAYS):
+        return None, "ring_not_outer"
+    quality = max(0.0, min(1.0, min(coverage, in_roi) * (1.0 - outer_rms / max_rms)))
+    return replace(outer_fit, centre=(float(cx) + origin[0], float(cy) + origin[1]),
+                   quality=quality), None
+
+
+def _fit_ring_by_edges(gray: np.ndarray, near_green: Optional[np.ndarray],
+                       origin: Tuple[int, int], cfg: Dict[str, Any]
+                       ) -> Tuple[list, Optional[str]]:
+    """Edge-band candidates for `measure_ring`: every passing fit (competitors
+    are resolved by `_outer_ring_identity`) and the first seed's reason."""
+    blur8 = cv2.GaussianBlur(gray, (5, 5), 1.2)
+    min_r = float(cfg["ring_min_axis_px"]) / 2.0
+    max_r = float(cfg["ring_max_axis_px"]) / 2.0
+    circles = cv2.HoughCircles(blur8, cv2.HOUGH_GRADIENT, dp=1, minDist=min_r / 2.0,
+                               param1=_RING_EDGE_HOUGH_CANNY,
+                               param2=_RING_EDGE_HOUGH_VOTES,
+                               minRadius=int(0.75 * min_r), maxRadius=int(max_r))
+    if circles is None:
+        return [], "ring_not_found"
+    blur = blur8.astype(np.float32)
+    height, width = gray.shape[:2]
+    passing, first_reason, covered = [], None, []
+    for index, (sx, sy, sr) in enumerate(circles[0][:_RING_EDGE_SEEDS]):
+        seed = (float(sx), float(sy))
+        # A seed inside an already-passing band would converge to the same
+        # ring (or inner structure, which _outer_ring_identity ignores).
+        if any(_inside_ellipse(seed, ellipse) for ellipse in covered):
+            continue
+        cx, cy, radius = seed[0], seed[1], float(sr)
+        band = None
+        for _ in range(_RING_EDGE_REFINES):
+            band = _band_at_seed(blur, near_green, cx, cy, radius,
+                                 float(cfg["ring_max_fit_rms_px"]))
+            if band is None:
+                break
+            (cx, cy), (axis_u, axis_v), _a = band["outer"][0]
+            # Centre the next search between the two edges.
+            radius = 0.25 * (axis_u + axis_v) * 0.88
+        if band is None:
+            fit, why = None, "ring_partial"
+        else:
+            fit, why = _gate_band(band, width, height, origin, cfg)
+        if index == 0:
+            first_reason = why
+        if fit is not None:
+            passing.append(fit)
+            covered.append(band["inner"][0])
+    return passing, first_reason
+
+
+def _inside_ellipse(point: Tuple[float, float], ellipse) -> bool:
+    (cx, cy), (axis_u, axis_v), angle = ellipse
+    t = math.radians(angle)
+    dx, dy = point[0] - cx, point[1] - cy
+    u = dx * math.cos(t) + dy * math.sin(t)
+    v = -dx * math.sin(t) + dy * math.cos(t)
+    return (u / (axis_u / 2.0)) ** 2 + (v / (axis_v / 2.0)) ** 2 <= 1.0
 
 
 def _ring_reference(ring: Optional[RingFit], locked: Optional[bool], lock_run: Optional[int],
