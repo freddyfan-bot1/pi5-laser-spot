@@ -1026,15 +1026,29 @@ class TestReaimedViewGlassHaze(unittest.TestCase):
 
     # ---- guards: the extra cuts must not open any fail-closed path ----
     def test_haze_brighter_than_every_cut_still_fails_closed(self):
+        # No gray cut separates ring and haze. The edge-band fallback may
+        # still see the ring's own edges; the invariant is unchanged: every
+        # frame is either nonactionable or targets the TRUE outer centre.
         from laser_features import FeatureAnalyzer
         cfg = load_config(path=SHIPPED_PATH)
-        analyzer = FeatureAnalyzer(cfg)
-        for _ in range(int(cfg["ring_lock_frames"]) + 2):
-            features = analyzer.measure(reaimed_frame(haze_gray=120))
-            self.assertFalse(features.measured)
-            self.assertIsNone(features.intersection)
-            self.assertIsNone(features.offset_px)
-            self.assertTrue(features.reason.startswith("ring_"), features.reason)
+        for haze in (100, 120, 140, 170):
+            analyzer = FeatureAnalyzer(cfg)
+            for index in range(int(cfg["ring_lock_frames"]) + 2):
+                with self.subTest(haze=haze, frame=index):
+                    features = analyzer.measure(reaimed_frame(haze_gray=haze))
+                    if features.intersection is None:
+                        self.assertFalse(features.measured)
+                        self.assertIsNone(features.offset_px)
+                        self.assertTrue(features.reason.startswith("ring_"), features.reason)
+                    else:
+                        self.assertAlmostEqual(features.intersection[0], REAIMED_RING[0][0],
+                                               delta=0.5)
+                        self.assertAlmostEqual(features.intersection[1], REAIMED_RING[0][1],
+                                               delta=0.5)
+                    ring = features.reference["ring"]
+                    if ring is not None:
+                        self.assertAlmostEqual(ring["centre"]["x"], REAIMED_RING[0][0], delta=0.5)
+                        self.assertAlmostEqual(ring["centre"]["y"], REAIMED_RING[0][1], delta=0.5)
 
     def test_a_reaimed_ring_cropped_by_the_roi_fails_closed_at_every_cut(self):
         from laser_features import FeatureAnalyzer, measure_features

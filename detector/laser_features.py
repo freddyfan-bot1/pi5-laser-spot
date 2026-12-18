@@ -1011,7 +1011,8 @@ def _gate_contour(contour: np.ndarray, gray: np.ndarray, green: Optional[np.ndar
 # are traced as closed max-gradient paths (one radius per angle, bounded
 # radial step), fitted as ellipses and gated with the same ring gates.
 # ---------------------------------------------------------------------------
-_RING_EDGE_COLUMNS = 120          # polar angle samples (3 deg)
+_RING_EDGE_COLUMNS = 120          # polar angle samples (3 deg), final pass
+_RING_EDGE_COARSE_COLUMNS = 60    # first pass: only re-centres the search
 _RING_EDGE_STEP_PX = 0.5          # polar radial step
 _RING_EDGE_MAX_JUMP = 2           # radial steps between neighbouring columns
 _RING_EDGE_MIN_GRAD = 2.0         # gray/px on the blurred profile
@@ -1037,27 +1038,33 @@ _RING_EDGE_HOUGH_VOTES = 30
 def _closed_paths(cost: np.ndarray) -> np.ndarray:
     """Max-sum closed path through each (columns x radii) cost image of a
     batch: one radius index per column, at most `_RING_EDGE_MAX_JUMP` between
-    neighbouring columns. Two laps; the second lap's path is returned, so the
-    result does not depend on where the scan starts."""
+    neighbouring columns. A half-lap warm-up, then one full lap whose path is
+    returned, so the result does not depend on where the scan starts."""
     batch, columns, n = cost.shape
     jump = _RING_EDGE_MAX_JUMP
-    offsets = np.arange(-jump, jump + 1)
-    pad = np.full((batch, jump), -np.inf, dtype=np.float64)
-    score = cost[:, 0].astype(np.float64)
-    back = np.zeros((2 * columns, batch, n), dtype=np.int8)
-    rows = np.arange(batch)[:, None]
-    cols = np.arange(n)[None, :]
-    for k in range(1, 2 * columns):
-        ext = np.concatenate([pad, score, pad], axis=1)
-        stack = np.stack([ext[:, jump + o: jump + o + n] for o in offsets])
-        pick = np.argmax(stack, axis=0)
-        score = stack[pick, rows, cols] + cost[:, k % columns]
-        back[k] = offsets[pick]
-    index = np.empty((batch, 2 * columns), dtype=np.int64)
-    index[:, -1] = np.argmax(score, axis=1)
-    for k in range(2 * columns - 1, 0, -1):
-        index[:, k - 1] = index[:, k] + back[k, np.arange(batch), index[:, k]]
-    return index[:, columns:]
+    warm = columns // 2
+    total = warm + columns
+    ext = np.full((batch, n + 2 * jump), -np.inf)
+    back = np.zeros((total, batch, n), dtype=np.int8)
+    best = np.empty((batch, n))
+    pick = np.empty((batch, n), dtype=np.int8)
+    ext[:, jump:jump + n] = cost[:, (-warm) % columns]
+    for k in range(1, total):
+        best[:] = ext[:, 0:n]
+        pick.fill(-jump)
+        for o in range(1, 2 * jump + 1):
+            view = ext[:, o:o + n]
+            better = view > best
+            np.copyto(best, view, where=better)
+            pick[better] = o - jump
+        back[k] = pick
+        ext[:, jump:jump + n] = best + cost[:, (k - warm) % columns]
+    index = np.empty((batch, total), dtype=np.int64)
+    index[:, -1] = np.argmax(ext[:, jump:jump + n], axis=1)
+    rows = np.arange(batch)
+    for k in range(total - 1, 0, -1):
+        index[:, k - 1] = index[:, k] + back[k, rows, index[:, k]]
+    return index[:, warm:]
 
 
 def _subpixel_radius(cost: np.ndarray, index: np.ndarray) -> np.ndarray:
@@ -1112,8 +1119,9 @@ def _inlier_ellipse(points: np.ndarray, valid: np.ndarray):
 
 
 def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
-                  cx: float, cy: float, radius: float,
-                  max_rms: float) -> Optional[Dict[str, Any]]:
+                  cx: float, cy: float, radius: float, max_rms: float,
+                  columns_n: int = _RING_EDGE_COLUMNS,
+                  check_enclosure: bool = True) -> Optional[Dict[str, Any]]:
     """Best two-edge band around one seed, over both band polarities and both
     anchors (inner edge traced first, or outer first). None if no pair fits.
     `enclosed` says an opposite-polarity ellipse edge closes round the band
@@ -1123,7 +1131,7 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
     step = _RING_EDGE_STEP_PX
     radii = np.arange(max(4.0, 0.5 * radius), 1.5 * radius, step)
     n = radii.size
-    theta = np.linspace(0.0, 2.0 * math.pi, _RING_EDGE_COLUMNS, endpoint=False)
+    theta = np.linspace(0.0, 2.0 * math.pi, columns_n, endpoint=False)
     cos_t, sin_t = np.cos(theta), np.sin(theta)
     xs = (cx + np.outer(cos_t, radii)).astype(np.float32)
     ys = (cy + np.outer(sin_t, radii)).astype(np.float32)
@@ -1132,10 +1140,10 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
     grad = np.gradient(profile.astype(np.float64), step, axis=1)
     grad[~inside] = 0.0
     rising, falling = np.maximum(grad, 0.0), np.maximum(-grad, 0.0)
-    columns = np.arange(_RING_EDGE_COLUMNS)
-    cumulative = np.concatenate([np.zeros((_RING_EDGE_COLUMNS, 1)),
+    columns = np.arange(columns_n)
+    cumulative = np.concatenate([np.zeros((columns_n, 1)),
                                  np.cumsum(profile, axis=1, dtype=np.float64)], axis=1)
-    known = np.concatenate([np.zeros((_RING_EDGE_COLUMNS, 1)),
+    known = np.concatenate([np.zeros((columns_n, 1)),
                             np.cumsum(inside, axis=1)], axis=1)
 
     def mean_between(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
@@ -1200,7 +1208,7 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
             contrast = (strong & (polarity * (in_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN)
                         & (polarity * (out_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN))
         rays = int(np.unique(columns[contrast] * _RING_EXTERIOR_RAYS
-                             // _RING_EDGE_COLUMNS).size)
+                             // columns_n).size)
         edge_level = 0.5 * (band_mean + out_mean)
         candidate = {
             "outer": outer, "inner": inner, "polarity": polarity, "contrast_rays": rays,
@@ -1214,6 +1222,9 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
     if best is None:
         return None
     band = best[1]
+    band["enclosed"] = False
+    if not check_enclosure:
+        return band
     # Dark band: its outer edge rises, so the surround ending is a FALL.
     edge = falling if band["polarity"] > 0 else rising
     start = (band["r_out"][:, None] + _RING_EDGE_ENCLOSING_START_PX - radii[0]) / step
@@ -1298,9 +1309,12 @@ def _fit_ring_by_edges(gray: np.ndarray, near_green: Optional[np.ndarray],
             continue
         cx, cy, radius = seed[0], seed[1], float(sr)
         band = None
-        for _ in range(_RING_EDGE_REFINES):
+        for refine in range(_RING_EDGE_REFINES):
+            final = refine == _RING_EDGE_REFINES - 1
             band = _band_at_seed(blur, near_green, cx, cy, radius,
-                                 float(cfg["ring_max_fit_rms_px"]))
+                                 float(cfg["ring_max_fit_rms_px"]),
+                                 _RING_EDGE_COLUMNS if final else _RING_EDGE_COARSE_COLUMNS,
+                                 check_enclosure=final)
             if band is None:
                 break
             (cx, cy), (axis_u, axis_v), _a = band["outer"][0]
