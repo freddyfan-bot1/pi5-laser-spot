@@ -37,7 +37,7 @@
   "arm_history_frames": 2,
 
   "adjustable_crosses": false,
-  "offset_reference_px": [0.0, 0.0],
+  "offset_reference_px": [0.0, -1.8],
   "arm_reference_angles_deg": [0.0, 45.0, 90.0, 135.0],
   "offset_tolerance_px": 6.0,
   "angle_tolerance_deg": 2.5,
