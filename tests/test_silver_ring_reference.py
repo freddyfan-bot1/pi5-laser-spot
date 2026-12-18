@@ -1758,9 +1758,13 @@ class TestReaimedWashedOutSpot(unittest.TestCase):
         the identity): strong excess 55 x 6 cols | weak excess 30 x 20 cols |
         1 neutral col | weak excess 30 x 6 cols. morph_close fills the neutral
         column's interior; those pixels sit BELOW the grow cut and must weigh
-        nothing - not pull the centre away with a negative weight."""
+        nothing - not pull the centre away with a negative weight.
+        The oracle is the WEIGHTED centroid on ABSOLUTE excess, so the shipped
+        local baseline and outline-circle centre are switched off here; both
+        have their own tests (test_real_scene_target.py)."""
         from laser_features import measure_features
-        cfg = load_config(path=SHIPPED_PATH)
+        cfg = load_config(path=SHIPPED_PATH, overrides={"spot_green_baseline": "none",
+                                                        "spot_centre_method": "weighted"})
         grow = cfg["spot_green_grow_min"]
         frame = reaimed_frame(spot_offset=None)
         cx, cy = [int(round(v)) for v in REAIMED_RING[0]]

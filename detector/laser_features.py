@@ -214,6 +214,71 @@ def _seeded_components(labels: np.ndarray, seeds: np.ndarray) -> np.ndarray:
     return np.isin(labels, seeded[seeded > 0])
 
 
+_GREEN_BASELINE_EXCLUDE = 10.0     # minimum |residual| still counted as background
+_GREEN_BASELINE_SIGMAS = 2.5       # symmetric trim, in robust (MAD) sigmas
+_GREEN_BASELINE_PASSES = 3
+
+
+def _outline_circle_centre(xs: np.ndarray, ys: np.ndarray) -> Optional[Tuple[float, float]]:
+    """Centre of the least-squares circle through the convex outline of the
+    spot pixels (pixel centres). None for a degenerate outline; the caller
+    then uses the weighted centroid."""
+    if xs.size < 5:
+        return None
+    hull = cv2.convexHull(np.c_[xs, ys].astype(np.int32)).reshape(-1, 2).astype(np.float64)
+    if hull.shape[0] < 5:
+        return None
+    design = np.c_[2.0 * hull, np.ones(hull.shape[0])]
+    solution, *_ = np.linalg.lstsq(design, (hull * hull).sum(axis=1), rcond=None)
+    x, y = float(solution[0]), float(solution[1])
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    return x, y
+_GREEN_UNKNOWN = -1.0e6            # excess outside the baseline region
+
+
+def _green_baseline(score: np.ndarray, target_local: Optional[Tuple[float, float]],
+                    cfg: Dict[str, Any]):
+    """Local green-excess baseline (`spot_green_baseline`): a scalar median or
+    a per-pixel robust plane, estimated within spot_green_baseline_radius_px of
+    the target (whole region without one), and the mask of that region.
+    The plane is refitted with a SYMMETRIC robust trim (|residual| within
+    max(_GREEN_BASELINE_EXCLUDE, 2.5 MAD-sigma)): the laser (55-80 above) is
+    left out, while a one-sided trim would drag the plane down through the
+    moire noise."""
+    height, width = score.shape
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    if target_local is not None:
+        radius = float(cfg["spot_green_baseline_radius_px"])
+        region = ((xx - float(target_local[0])) ** 2
+                  + (yy - float(target_local[1])) ** 2) <= radius * radius
+    else:
+        region = np.ones(score.shape, dtype=bool)
+    if int(region.sum()) < 16:
+        return 0.0, region
+    median = float(np.median(score[region]))
+    if cfg["spot_green_baseline"] == "median":
+        return median, region
+    fit = np.full(score.shape, median, dtype=np.float32)
+    use = _baseline_inliers(score - fit, region)
+    for _ in range(_GREEN_BASELINE_PASSES):
+        if int(use.sum()) < 16:
+            break
+        design = np.c_[np.ones(int(use.sum())), xx[use], yy[use]].astype(np.float64)
+        coef, *_ = np.linalg.lstsq(design, score[use].astype(np.float64), rcond=None)
+        fit = (coef[0] + coef[1] * xx + coef[2] * yy).astype(np.float32)
+        use = _baseline_inliers(score - fit, region)
+    return fit, region
+
+
+def _baseline_inliers(residual: np.ndarray, region: np.ndarray) -> np.ndarray:
+    values = residual[region]
+    centre = float(np.median(values))
+    sigma = 1.4826 * float(np.median(np.abs(values - centre)))
+    limit = max(_GREEN_BASELINE_EXCLUDE, _GREEN_BASELINE_SIGMAS * sigma)
+    return region & (np.abs(residual - centre) <= limit)
+
+
 def measure_spot(gray: np.ndarray, exposure: ExposureReport,
                  cfg: Dict[str, Any], color: Optional[np.ndarray] = None,
                  target_local: Optional[Tuple[float, float]] = None
@@ -232,6 +297,11 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
         g = color[:, :, 1].astype(np.float32)
         r = color[:, :, 2].astype(np.float32)
         score = g - np.maximum(r, b)
+        if cfg.get("spot_green_baseline", "none") != "none":
+            baseline, known = _green_baseline(score, target_local, cfg)
+            # The baseline is only known where it was estimated: green
+            # evidence beyond that region is never used.
+            score = np.where(known, score - baseline, _GREEN_UNKNOWN).astype(np.float32)
         threshold = float(cfg["spot_green_excess_min"])
         grow = cfg.get("spot_green_grow_min")
         if grow is not None:
@@ -266,7 +336,13 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
             # with no strong pixel in its component is never a spot. Faint
             # green CONNECTED to a seeded component (directly, or bridged by
             # morph_close) is part of that component and is kept in full.
-            blob = _seeded_components(labels, strong & blob)
+            min_strong = int(cfg.get("spot_green_min_strong_px", 1))
+            if min_strong <= 1:
+                blob = _seeded_components(labels, strong & blob)
+            else:
+                counts = np.bincount(labels[strong & blob], minlength=count)
+                counts[0] = 0
+                blob = np.isin(labels, np.flatnonzero(counts >= min_strong))
             if not blob.any():
                 return None, None, "no_spot"
         if target_local is not None:
@@ -292,6 +368,10 @@ def measure_spot(gray: np.ndarray, exposure: ExposureReport,
         return None, area, "spot_area_out_of_bounds"
 
     ys, xs = np.nonzero(blob)
+    if mode == "green_excess" and cfg.get("spot_centre_method", "weighted") == "outline_circle":
+        centre = _outline_circle_centre(xs, ys)
+        if centre is not None:
+            return centre, area, None
     # Weight by how far above the selected cut each pixel is. In green-excess
     # mode a neutral gray receiver contributes zero regardless of luminance.
     weights = score[ys, xs].astype(np.float64) - threshold
@@ -728,6 +808,10 @@ class RingFit:
     support_px: int                   # edge points the fit used
     threshold: float                  # gray cut the outer edge was taken at
     quality: float                    # 0..1, see `measure_ring`
+    # Image of the true ring centre when it differs from the ellipse centre
+    # (ring_centre_mode "concentric"); None = the ellipse centre is the target.
+    # Identity and lock (`_same_ring`) always use the ellipse itself.
+    target: Optional[Tuple[float, float]] = None
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -1015,12 +1099,12 @@ _RING_EDGE_COLUMNS = 120          # polar angle samples (3 deg), final pass
 _RING_EDGE_COARSE_COLUMNS = 60    # first pass: only re-centres the search
 _RING_EDGE_STEP_PX = 0.5          # polar radial step
 _RING_EDGE_MAX_JUMP = 2           # radial steps between neighbouring columns
-_RING_EDGE_MIN_GRAD = 2.0         # gray/px on the blurred profile
+_RING_EDGE_MIN_GRAD = 2.0         # default of ring_edge_min_grad
 _RING_EDGE_INLIER_PX = 1.5        # edge column supports a fit within this
 _RING_EDGE_MIN_INLIERS = 12
 _RING_EDGE_BAND_MIN_PX = 3.0
 _RING_EDGE_BAND_MAX_FRACTION = 0.45   # of the seed radius
-_RING_EDGE_CONTRAST_MIN = 12.0    # band vs EACH side, gray
+_RING_EDGE_CONTRAST_MIN = 12.0    # default of ring_edge_contrast_min
 _RING_EDGE_SIDE_NEAR_PX = 3.0
 _RING_EDGE_SIDE_FAR_PX = 8.0
 _RING_EDGE_SEEDS = 3
@@ -1121,7 +1205,9 @@ def _inlier_ellipse(points: np.ndarray, valid: np.ndarray):
 def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
                   cx: float, cy: float, radius: float, max_rms: float,
                   columns_n: int = _RING_EDGE_COLUMNS,
-                  check_enclosure: bool = True) -> Optional[Dict[str, Any]]:
+                  check_enclosure: bool = True,
+                  contrast_min: float = _RING_EDGE_CONTRAST_MIN,
+                  min_grad: float = _RING_EDGE_MIN_GRAD) -> Optional[Dict[str, Any]]:
     """Best two-edge band around one seed, over both band polarities and both
     anchors (inner edge traced first, or outer first). None if no pair fits.
     `enclosed` says an opposite-polarity ellipse edge closes round the band
@@ -1183,8 +1269,8 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
             i_in, i_out = other, anchored
             r_in = radii[0] + _subpixel_radius(masked, i_in) * step
             r_out = radii[0] + _subpixel_radius(outer_cost, i_out) * step
-        strong = ((inner_cost[columns, i_in] > _RING_EDGE_MIN_GRAD)
-                  & (outer_cost[columns, i_out] > _RING_EDGE_MIN_GRAD)
+        strong = ((inner_cost[columns, i_in] > min_grad)
+                  & (outer_cost[columns, i_out] > min_grad)
                   & (r_out - r_in >= _RING_EDGE_BAND_MIN_PX))
         inner_pts = np.c_[cx + r_in * cos_t, cy + r_in * sin_t]
         outer_pts = np.c_[cx + r_out * cos_t, cy + r_out * sin_t]
@@ -1205,8 +1291,8 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
         in_mean = mean_between(r_in - _RING_EDGE_SIDE_FAR_PX, r_in - _RING_EDGE_SIDE_NEAR_PX)
         out_mean = mean_between(r_out + _RING_EDGE_SIDE_NEAR_PX, r_out + _RING_EDGE_SIDE_FAR_PX)
         with np.errstate(invalid="ignore"):
-            contrast = (strong & (polarity * (in_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN)
-                        & (polarity * (out_mean - band_mean) >= _RING_EDGE_CONTRAST_MIN))
+            contrast = (strong & (polarity * (in_mean - band_mean) >= contrast_min)
+                        & (polarity * (out_mean - band_mean) >= contrast_min))
         rays = int(np.unique(columns[contrast] * _RING_EXTERIOR_RAYS
                              // columns_n).size)
         edge_level = 0.5 * (band_mean + out_mean)
@@ -1231,7 +1317,7 @@ def _band_at_seed(blur: np.ndarray, near_green: Optional[np.ndarray],
     beyond = np.where(index >= start, edge, 0.0)
     path = _closed_paths(beyond[None])[0]
     r_enc = radii[0] + _subpixel_radius(beyond, path) * step
-    support = (beyond[columns, path] > _RING_EDGE_MIN_GRAD) & inside[columns, path]
+    support = (beyond[columns, path] > min_grad) & inside[columns, path]
     enclosing = _inlier_ellipse(np.c_[cx + r_enc * cos_t, cy + r_enc * sin_t], support)
     band["enclosed"] = bool(enclosing is not None
                             and enclosing[3] >= _RING_EDGE_ENCLOSING_COVERAGE
@@ -1280,8 +1366,66 @@ def _gate_band(band: Dict[str, Any], width: int, height: int, origin: Tuple[int,
             or band["contrast_rays"] < _RING_MIN_DARK_RAYS):
         return None, "ring_not_outer"
     quality = max(0.0, min(1.0, min(coverage, in_roi) * (1.0 - outer_rms / max_rms)))
+    target = None
+    if cfg.get("ring_centre_mode", "outer_ellipse") == "concentric":
+        target = _concentric_centre(band["outer"][0], inner_ellipse)
+        if target is None or math.dist(target, (cx, cy)) > 0.25 * minor:
+            # Two edges that do not define one projected centre are not one
+            # physical ring: refuse rather than fall back to a biased centre.
+            return None, "ring_poor_fit"
+        target = (target[0] + origin[0], target[1] + origin[1])
     return replace(outer_fit, centre=(float(cx) + origin[0], float(cy) + origin[1]),
-                   quality=quality), None
+                   quality=quality, target=target), None
+
+
+def _ellipse_conic(ellipse) -> np.ndarray:
+    """3x3 symmetric conic matrix of an OpenCV ((cx,cy),(w,h),angle) ellipse."""
+    (cx, cy), (axis_u, axis_v), angle = ellipse
+    a, b, t = axis_u / 2.0, axis_v / 2.0, math.radians(angle)
+    c, s = math.cos(t), math.sin(t)
+    qa = c * c / (a * a) + s * s / (b * b)
+    qb = 2.0 * c * s * (1.0 / (a * a) - 1.0 / (b * b))
+    qc = s * s / (a * a) + c * c / (b * b)
+    qd = -2.0 * qa * cx - qb * cy
+    qe = -qb * cx - 2.0 * qc * cy
+    qf = qa * cx * cx + qb * cx * cy + qc * cy * cy - 1.0
+    return np.array([[qa, qb / 2.0, qd / 2.0], [qb / 2.0, qc, qe / 2.0],
+                     [qd / 2.0, qe / 2.0, qf]])
+
+
+def _concentric_centre(outer, inner) -> Optional[Tuple[float, float]]:
+    """Image of the common centre of two concentric circles from their image
+    ellipses: the eigenvector of C_inner^-1 C_outer whose eigenvalue differs
+    from the other two (the pole of the vanishing line w.r.t. both conics).
+    None if the pencil is numerically degenerate."""
+    try:
+        pencil = np.linalg.solve(_ellipse_conic(inner), _ellipse_conic(outer))
+        values, vectors = np.linalg.eig(pencil)
+    except np.linalg.LinAlgError:
+        return None
+    if np.max(np.abs(np.imag(values))) > 1e-6 * max(1.0, np.max(np.abs(values))):
+        return None
+    values, vectors = np.real(values), np.real(vectors)
+    spread = [abs(values[i] - values[j]) + abs(values[i] - values[k])
+              for i, j, k in ((0, 1, 2), (1, 0, 2), (2, 0, 1))]
+    i = int(np.argmax(spread))
+    others = [values[j] for j in range(3) if j != i]
+    # The two repeated eigenvalues must actually agree better than the third.
+    if abs(others[0] - others[1]) > 0.25 * min(spread[i] / 2.0, abs(values[i]) + 1e-12):
+        return None
+    vec = vectors[:, i]
+    if abs(vec[2]) < 1e-12:
+        return None
+    x, y = float(vec[0] / vec[2]), float(vec[1] / vec[2])
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    return x, y
+
+
+def _ring_target(ring: RingFit) -> Tuple[float, float]:
+    """The point the spot is measured against: the projective centre when
+    known, else the outer ellipse centre."""
+    return ring.target if ring.target is not None else ring.centre
 
 
 def _fit_ring_by_edges(gray: np.ndarray, near_green: Optional[np.ndarray],
@@ -1314,7 +1458,9 @@ def _fit_ring_by_edges(gray: np.ndarray, near_green: Optional[np.ndarray],
             band = _band_at_seed(blur, near_green, cx, cy, radius,
                                  float(cfg["ring_max_fit_rms_px"]),
                                  _RING_EDGE_COLUMNS if final else _RING_EDGE_COARSE_COLUMNS,
-                                 check_enclosure=final)
+                                 check_enclosure=final,
+                                 contrast_min=float(cfg["ring_edge_contrast_min"]),
+                                 min_grad=float(cfg["ring_edge_min_grad"]))
             if band is None:
                 break
             (cx, cy), (axis_u, axis_v), _a = band["outer"][0]
@@ -1424,9 +1570,9 @@ def _assemble_on_ring(exposure: ExposureReport, gray: np.ndarray, region: np.nda
     """Spot against this frame's ring centre: ROI-local for the green-component
     neighbourhood filter, processing-frame for the published target/offset."""
     spot_local, spot_area, spot_reason = measure_spot(
-        gray, exposure, cfg, color=region, target_local=_fixed_local(ring.centre, origin))
+        gray, exposure, cfg, color=region, target_local=_fixed_local(_ring_target(ring), origin))
     return _assemble(exposure, origin, spot_local, spot_area, spot_reason, {},
-                     fixed_intersection=ring.centre,
+                     fixed_intersection=_ring_target(ring),
                      reference=_ring_reference(ring, locked, lock_run))
 
 

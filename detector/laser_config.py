@@ -50,6 +50,29 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # overexposed face peaks at excess 43-48; at 40 + morph_open only 0-8 px
     # survive, at 25 ~180-200 px (the visible ~40 px eight-petal return).
     "spot_green_grow_min": None,
+    # Green excess is measured above a LOCAL baseline instead of zero when the
+    # camera tints the receiver (2026-12-18 /cam: lavender face, baseline
+    # ~ -36 with a ~13 per 120 px vertical gradient; the dimmed laser never
+    # reaches 40 absolute but reads 55-80 above the baseline).
+    #   none:   absolute excess (legacy).
+    #   median: minus the median excess within spot_green_baseline_radius_px
+    #           of the target.
+    #   plane:  minus a robust plane fitted there (also removes tint gradients).
+    # The thresholds spot_green_excess_min / spot_green_grow_min then apply to
+    # the excess above the baseline.
+    "spot_green_baseline": "none",
+    "spot_green_baseline_radius_px": 60.0,
+    # A grow-cut component counts as laser only with at least this many
+    # full-cut pixels (1 = legacy). Moire specks on the tinted face carry at
+    # most 1; the laser petals 16+.
+    "spot_green_min_strong_px": 1,
+    # Where the spot is, from its (green_excess) pixels:
+    #   weighted:       excess-weighted centroid (legacy).
+    #   outline_circle: circle fitted to the convex outline of the lit disc.
+    #     Ignores brightness inside the disc (uneven LCD tint, the 米
+    #     separators). 2026-12-18 /cam dwell bias: weighted 3.53 px,
+    #     outline_circle 1.84 px (std 0.37).
+    "spot_centre_method": "weighted",
     # Dark mask level = background - dark_rel_threshold * (background - dark_pct).
     "dark_rel_threshold": 0.45,
     # bright_pct - dark_pct below this means there is nothing to measure.
@@ -315,6 +338,21 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # contrast on >= 36 of 72 rays and concentric inner/outer fits. Measured
     # 30/30 with centre std 0.05 px. False = contour path only.
     "ring_edge_fallback": True,
+    # Edge-band thresholds (gray levels on the 5x5-blurred image): the band
+    # must differ from EACH side by at least ring_edge_contrast_min, and both
+    # band edges must have a radial gradient above ring_edge_min_grad (gray/px).
+    # Photo-scene /cam: band ~85 vs face ~165 / surround ~116, so 12 leaves a
+    # wide margin; raise it if a low-contrast scene yields false bands.
+    "ring_edge_contrast_min": 12.0,
+    "ring_edge_min_grad": 2.0,
+    # Which point of the ring is the target.
+    #   outer_ellipse: centre of the fitted outer ellipse (legacy).
+    #   concentric: the image of the true ring centre under perspective, from
+    #     the outer AND inner band edges (two concentric circles determine it
+    #     exactly). Rings with no inner fit (gray-cut contour path) keep their
+    #     ellipse centre. 2026-12-18 tilted /cam view: outer-ellipse centre
+    #     sat 3.6 px off; dwell spot offset 4.29 -> 0.76 px.
+    "ring_centre_mode": "outer_ellipse",
     "rtsp_transport": "tcp",
     "encoder": "libx264",
     "bitrate": "800k",
@@ -628,6 +666,23 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("ring_max_step_px must be > 0")
     if not isinstance(cfg["ring_edge_fallback"], bool):
         raise ValueError("ring_edge_fallback must be a boolean")
+    if cfg["ring_centre_mode"] not in ("outer_ellipse", "concentric"):
+        raise ValueError("ring_centre_mode must be outer_ellipse or concentric")
+    for key, low, high in (("ring_edge_contrast_min", 0.0, 255.0),
+                           ("ring_edge_min_grad", 0.0, 255.0),
+                           ("spot_green_baseline_radius_px", 0.0, 10000.0)):
+        value = cfg[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not (math.isfinite(value) and low < value < high):
+            raise ValueError(f"{key} must be a number within ({low:g},{high:g})")
+        cfg[key] = float(value)
+    if cfg["spot_green_baseline"] not in ("none", "median", "plane"):
+        raise ValueError("spot_green_baseline must be none, median or plane")
+    if cfg["spot_centre_method"] not in ("weighted", "outline_circle"):
+        raise ValueError("spot_centre_method must be weighted or outline_circle")
+    strong_px = cfg["spot_green_min_strong_px"]
+    if isinstance(strong_px, bool) or not isinstance(strong_px, int) or strong_px < 1:
+        raise ValueError("spot_green_min_strong_px must be an integer >= 1")
     if mode == "silver_ring" and not cfg["ring_max_step_px"] < cfg["offset_tolerance_px"]:
         # Only the ring lock uses the step; legacy modes keep their tolerances.
         raise ValueError("ring_max_step_px must be below offset_tolerance_px in silver_ring mode")
