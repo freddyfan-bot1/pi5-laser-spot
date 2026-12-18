@@ -93,7 +93,7 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 
 | 參數 | 目前值 | 作用 / 何時調 | 限制 |
 |---|---|---|---|
-| `offset_tolerance_px` | 6.0 | 偏移在這個距離內才算對準。要收緊就調小 | > 0，而且**必須大於 `ring_max_step_px`** |
+| `offset_tolerance_px` | 4.0 | 偏移在這個距離內才算對準。要收緊就調小（2026-12-18 從 6.0 收到 4.0） | > 0，而且**必須大於 `ring_max_step_px`** |
 | `stable_frames` | 3 | 連續幾幀在範圍內才顯示「已對準」（5 fps 下 3 幀約 0.6 秒） | 整數 ≥ 1 |
 | `angle_tolerance_deg` | 2.5 | 十字角度容許值。目前米字固定（`adjustable_crosses=false`），用不到 | (0, 45) |
 | `min_alignment_confidence` | 0.20 | 信心值低於這個就不給結論。這是安全底線，**不是調校旋鈕** | [0, 上限] |
@@ -303,5 +303,6 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 | 2026-12-18 08:58 | 銀環邊緣帶法 | 2907872 | `ring-edge-band-20261218T085847Z` |
 | 2026-12-18 09:27 | DP 加速、同心圓中心、綠光背景平面、光斑外形圓、新參數 | c9ce3bc + aa4e014 | `real-scene-target-green-20261218T092720Z` |
 | 2026-12-18 09:40 | `offset_reference_px` 改為 [0, −1.8] | 048f13f | `offset-ref-y-20261218T094021Z` |
+| 2026-12-18 14:46 | `offset_tolerance_px` 6.0 → 4.0 | 1728436 | `tolerance-4px-20261218T144637Z` |
 
 之後每次調整都在這張表加一列。
