@@ -2,6 +2,8 @@
 
 本文件寫給之後接手調整 Pi 5 雷射光斑偵測器的 agent（或人）。內容涵蓋：系統怎麼判斷、每個參數的作用、出現什麼症狀該調哪個參數、怎麼離線試、怎麼安全部署、怎麼還原。
 
+> 本次工作的完整紀錄：[`WORKLOG-20261218-real-scene.md`](WORKLOG-20261218-real-scene.md)。
+>
 > 最後更新：2026-12-18。數值以 `config/detector.json`（branch `ring-edge-band`，commit `048f13f`）為準。如果本文與程式碼不一致，**以程式碼與 `detector/laser_config.py` 的註解為準**，並修正本文。
 
 ---
