@@ -337,6 +337,20 @@ class TestUnits(unittest.TestCase):
         self.assertTrue(exec_start.startswith("/usr/lib/chromium/chromium "), exec_start)
         self.assertNotIn("/usr/bin/chromium", exec_start)
 
+    def test_kiosk_document_url_is_versioned_for_the_shipped_stage(self):
+        """A deployed Pi served the new page but Chromium rendered its cached
+        old document. The kiosk must open a distinct, versioned document URL
+        (first 12 hex of the shipped web/index.html sha256) instead of
+        clearing the persistent profile/cache."""
+        import hashlib
+        with open(os.path.join(ROOT, "web", "index.html"), "rb") as fh:
+            version = hashlib.sha256(fh.read()).hexdigest()[:12]
+        tokens = unit(UNITS["kiosk"])["Service"]["ExecStart"].split()
+        urls = [t for t in tokens if t.startswith("http://") or t.startswith("https://")]
+        expected = "http://127.0.0.1:8090/index.html?v=" + version
+        self.assertEqual(urls, [expected], tokens)
+        self.assertEqual(tokens[-1], expected)
+
     def test_detector_service_subscribes_to_cam_and_cannot_open_a_camera_device(self):
         parser = unit(UNITS["detector"])
         svc, uni = parser["Service"], parser["Unit"]

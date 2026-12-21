@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = readFileSync(root + 'web/index.html', 'utf8');
-const ringAsset = root + 'web/assets/formal-silver-ring.png';
+const sceneAsset = root + 'web/assets/company-real-scene.png';
 
 test('page imports the shared alignment module as an ES module', () => {
   assert.match(html, /<script type="module">/);
@@ -27,10 +27,13 @@ test('page does not fork the alignment logic', () => {
   }
 });
 
-test('kiosk stage is a dark 800x480 image surface with no controls and no text', () => {
+test('kiosk stage is a light 800x480 physical-scene surface with no controls and no text', () => {
   assert.match(html, /const STAGE_W = 800;/);
   assert.match(html, /const STAGE_H = 480;/);
-  assert.match(html, /background:\s*#000/);
+  assert.ok(!/background:\s*#000\b/i.test(html),
+    'company example: the surroundings must not be a black page/canvas background');
+  assert.ok(!/fillStyle = '#000'/.test(html),
+    'company example: no per-frame full-stage black clear');
   assert.ok(!/<button/i.test(html), 'kiosk page must not contain buttons');
   assert.ok(!/<input/i.test(html), 'kiosk page must not contain inputs');
   assert.ok(!/<select/i.test(html), 'kiosk page must not contain selects');
@@ -45,19 +48,70 @@ test('page has no external network dependency', () => {
   assert.ok(!/@import/i.test(html));
 });
 
-test('page uses the supplied photograph as a local silver annulus around the simulation', () => {
-  assert.ok(existsSync(ringAsset), 'the supplied silver-ring photograph must be a local asset');
-  assert.deepEqual([...readFileSync(ringAsset).subarray(0, 8)],
-    [137, 80, 78, 71, 13, 10, 26, 10], 'ring asset must be a real PNG');
-  assert.match(html, /RING_IMAGE\.src = '\.\/assets\/formal-silver-ring\.png';/);
-  assert.match(html, /const RING_SOURCE = Object\.freeze\(\{ w: 204, h: 198, cx: 102, cy: 99, outerR: 96, innerR: 74 \}\);/);
-  assert.match(html, /ctx\.clip\('evenodd'\)/,
-    'only the photographed annulus may be drawn; its old inner image must stay hidden');
-  const receiverCall = html.lastIndexOf('drawReceiverDisc(');
-  const ringCall = html.lastIndexOf('drawSilverRing(');
+// User correction (2026-12-17, second company video): the supplied video IS
+// the scene. One real 800x480 frame - silver ring, frosted-white receiver,
+// monitor, equipment, cables - is the full-stage background, ring centre at
+// stage (400,240); only the weak green 米 return is simulated on top.
+test('page draws the real second-video scene PNG full-stage before the dynamic weak green', () => {
+  assert.ok(existsSync(sceneAsset), 'the real company scene must be a local asset');
+  const png = readFileSync(sceneAsset);
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10],
+    'scene asset must be a real PNG');
+  assert.equal(png.toString('latin1', 12, 16), 'IHDR');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [800, 480],
+    'scene asset must be exactly the 800x480 stage, no runtime rescale/warp');
+  assert.match(html, /SCENE_IMAGE\.src = '\.\/assets\/company-real-scene\.png';/);
+
+  const start = html.indexOf('function drawRealScene(');
+  assert.ok(start >= 0, 'a dedicated drawRealScene() step must paint the real scene');
+  const body = html.slice(start, html.indexOf('\n}\n', start));
+  assert.match(body, /ctx\.drawImage\(SCENE_IMAGE, 0, 0, STAGE_W, STAGE_H\)/,
+    'the real scene must cover the full stage 1:1');
+
+  const sceneCall = html.lastIndexOf('drawRealScene(');
   const blobCall = html.lastIndexOf('drawCatcherBlob(');
-  assert.ok(receiverCall < ringCall && ringCall < blobCall,
-    'the photo ring must frame the simulated receiver without covering the dynamic light');
+  const crossCall = html.lastIndexOf('drawCrossPair(');
+  assert.ok(sceneCall > start && blobCall > sceneCall && crossCall > blobCall,
+    'real scene first, then the weak green, then the separators');
+});
+
+// User request (2026-12-18): "降低銀幕亮度，我覺得太亮". The Pi exposes no
+// /sys/class/backlight on HDMI-A-1, so the page dims only the real scene by
+// 15%; the green return and the hardware/display config are untouched.
+const UNDIMMED_RECEIVER = { r: 0xd2, g: 0xd0, b: 0xd1 };
+test('real scene is dimmed 15% only around its own draw, never the green', () => {
+  const m = /const SCENE_BRIGHTNESS = (\d*\.\d+);/.exec(html);
+  assert.ok(m, 'one explicit SCENE_BRIGHTNESS constant required');
+  const k = Number(m[1]);
+  assert.equal(k, 0.85, 'scene must be 15% dimmer');
+  assert.ok(k >= 0.8 && k <= 0.9, `SCENE_BRIGHTNESS ${k} outside 0.80-0.90`);
+
+  const start = html.indexOf('function drawRealScene(');
+  const body = html.slice(start, html.indexOf('\n}\n', start));
+  const save = body.indexOf('ctx.save();');
+  const filt = body.indexOf('ctx.filter = `brightness(${SCENE_BRIGHTNESS})`;');
+  const draw = body.indexOf('ctx.drawImage(SCENE_IMAGE, 0, 0, STAGE_W, STAGE_H);');
+  const restore = body.indexOf('ctx.restore();');
+  assert.ok(save >= 0 && filt > save && draw > filt && restore > draw,
+    'drawRealScene must save, set the brightness filter, draw the scene, then restore');
+  assert.match(body, /ctx\.fillStyle = RECEIVER_FACE_COLOR;/,
+    'pre-decode fallback must use the (dimmed) receiver neutral');
+
+  for (const fn of ['drawCatcherBlob', 'drawCrossPair', 'drawCrossArm']) {
+    const s = html.indexOf(`function ${fn}(`);
+    const b = html.slice(s, html.indexOf('\n}\n', s));
+    assert.ok(!b.includes('SCENE_BRIGHTNESS') && !b.includes('brightness('),
+      `${fn} must not be dimmed`);
+  }
+
+  const face = /const RECEIVER_FACE_COLOR = '(#[0-9a-f]{6})';/i.exec(html);
+  assert.ok(face, 'one explicit hex receiver colour required');
+  const c = parseCssColor(face[1]);
+  for (const ch of ['r', 'g', 'b']) {
+    const want = Math.round(UNDIMMED_RECEIVER[ch] * k);
+    assert.ok(Math.abs(c[ch] - want) <= 1,
+      `receiver separator ${face[1]} ${ch.toUpperCase()} ${c[ch]} != dimmed ${want}`);
+  }
 });
 
 test('page renders a bright IR-catcher blob with an effective circle', () => {
@@ -87,9 +141,9 @@ test('page overlays one fixed mi-pattern and never rotates either cross', () => 
     'the thin diagonal X must use the fixed nominal angles');
   assert.ok(!/deg \+ a\.cross[AB]Deg/.test(html), 'the formal reticle must never rotate');
   assert.match(html, /const CROSS_A_COLOR = RECEIVER_FACE_COLOR;/,
-    'the thick plus must reveal the gray receiver, not paint a black bar');
+    'the thick plus must reveal the frosted receiver, not paint a dark bar');
   assert.match(html, /const CROSS_B_COLOR = RECEIVER_FACE_COLOR;/,
-    'the thin X must reveal the same gray receiver');
+    'the thin X must reveal the same frosted receiver');
   assert.match(html, /ctx\.clip\(\)/, 'the fixed reticle must be clipped to the lit effective circle');
 });
 
@@ -102,19 +156,15 @@ test('blob centre follows the mirror factors, crosses stay centred on the stage'
     'the dark crosses must be painted on top of the bright blob');
 });
 
-test('catcher blob uses the screenshot fluorescent green instead of a yellow core', () => {
-  // Exact chroma is guarded by the display-palette headroom test above.
-  assert.match(html, /const BLOB_CORE = '#[0-9a-f]{6}';/i,
-    'the centre must be one explicit fluorescent green core colour');
+test('catcher blob uses one explicit translucent weak-green core', () => {
+  // Exact chroma is guarded by the weak-green palette test below.
+  assert.match(html, /const BLOB_CORE = 'rgba\(\d+,\s*\d+,\s*\d+,\s*0?\.\d+\)';/,
+    'the centre must be one explicit translucent pale-green core colour');
   assert.match(html, /g\.addColorStop\(0, BLOB_CORE\);/);
   assert.ok(html.includes("g.addColorStop(1, 'rgba(0,0,0,0)')"),
-    'the fluorescent halo must still fade out to transparent');
+    'the weak green halo must still fade out to transparent');
 });
 
-// Live IMX708 evidence: with the light receiver the centre crop clipped
-// (saturation 0.91) and raw green excess fell to 26 < the detector seed 40.
-// The page palette must leave exposure and chroma headroom for the camera.
-const DETECTOR_GREEN_SEED = 40;
 function parseCssColor(literal) {
   const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(literal);
   if (hex) return { r: parseInt(hex[1], 16), g: parseInt(hex[2], 16), b: parseInt(hex[3], 16), a: 1 };
@@ -141,57 +191,66 @@ const over = (top, base) => ({
   b: top.a * top.b + (1 - top.a) * base.b,
 });
 
-// Second live IMX708 pass (first palette, receiver luma ~71-91): centre
-// saturation still ~0.48 and raw G-max(R,B) only 27-40, so the receiver must
-// sit near luma 60 and the green must be nearly pure. Source-RGB proxy only;
-// it does not prove live camera acceptance.
-const RECEIVER_LUMA_MAX = 62;
-const RECEIVER_LUMA_MIN = 40;
-const GREEN_CHROMA_RATIO_MAX = 0.15;
-test('display palette keeps the receiver dark-neutral and the green return chromatically separated', () => {
+// User correction + OpenCV on the second company video (10s / 20s frames):
+// inner receiver is frosted white, mean RGB ~(207,205,205) / (218,216,216);
+// the 米 return is weak pale green, final pixels ~(194,227,199) / (204,234,209)
+// with G-max(R,B) mostly 20-35. Not dark, not near-pure fluorescent green.
+// User correction (2026-12-17): the deployed Pi screen (core excess ~38) reads
+// too faint; make it "more" green but still pale/translucent. The core over the
+// frosted receiver must now reach G-max(R,B) 50-65; outer stops may fade below
+// the minimum, but the maximum (no neon) applies to every stop.
+// User request (2026-12-18): the screen is too bright; the receiver neutral is
+// now the 15%-dimmed frosted face (luma ~178), and the core bounds follow it.
+// Source-RGB proxy only; it does not prove live camera/detector acceptance.
+const RECEIVER_LUMA = [165, 185];
+const RECEIVER_SPREAD_MAX = 8;
+const WEAK_CORE_RGB = { r: [145, 175], g: [210, 235], b: [150, 180] };
+// User request (2026-12-18): "綠色再加強10%" - core excess over the dimmed
+// receiver rises ~10% from ~57 to 60-65; the neon ceiling is unchanged.
+// Superseded by the live Pi page (2026-12-18, "green brightness reduced another
+// 10%"): only the catcher alphas are scaled by 0.9 (core 0.55 -> 0.495), so the
+// core excess over the dimmed receiver falls from ~62.8 to ~56.4.
+const WEAK_GREEN_EXCESS = [54, 59];
+const WEAK_ALPHA_MAX = 0.6;
+test('frosted receiver and weak translucent green match the second company video', () => {
   const problems = [];
-  const receiver = paletteOf('drawReceiverDisc');
-  for (const c of receiver) {
-    const y = luma601(c);
-    const spread = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
-    if (y > RECEIVER_LUMA_MAX) problems.push(`receiver stop ${c.at} ${c.literal} luma ${y.toFixed(1)} > ${RECEIVER_LUMA_MAX} (too bright, IMX708 headroom)`);
-    if (y < RECEIVER_LUMA_MIN) problems.push(`receiver stop ${c.at} ${c.literal} luma ${y.toFixed(1)} < ${RECEIVER_LUMA_MIN} (no longer a visible gray)`);
-    if (spread > 8) problems.push(`receiver stop ${c.at} ${c.literal} RGB spread ${spread} > 8 (tinted, not neutral gray)`);
-  }
-  const green = paletteOf('drawCatcherBlob').filter((c) => c.a > 0);
+  const face = /const RECEIVER_FACE_COLOR = '(#[0-9a-f]{6})';/i.exec(html);
+  assert.ok(face, 'one explicit hex frosted receiver colour required');
+  const base = parseCssColor(face[1]);
+  const spread = Math.max(base.r, base.g, base.b) - Math.min(base.r, base.g, base.b);
+  const luma = luma601(base);
+  if (luma < RECEIVER_LUMA[0] || luma > RECEIVER_LUMA[1]) problems.push(`receiver ${face[1]} luma ${luma.toFixed(1)} outside ${RECEIVER_LUMA.join('-')} (15%-dimmed frosted face)`);
+  if (spread > RECEIVER_SPREAD_MAX) problems.push(`receiver ${face[1]} RGB spread ${spread} > ${RECEIVER_SPREAD_MAX} (tinted)`);
+  if (greenExcess(base) > 0) problems.push(`receiver ${face[1]} carries green`);
+
+  const green = paletteOf('drawCatcherBlob');
   for (const c of green) {
-    const excess = greenExcess(c);
-    const ratio = Math.max(c.r, c.b) / c.g;
-    if (excess < DETECTOR_GREEN_SEED * 4.5) {
-      problems.push(`green stop ${c.at} ${c.literal} G-max(R,B) ${excess} < ${DETECTOR_GREEN_SEED * 4.5}`);
-    }
-    if (ratio > GREEN_CHROMA_RATIO_MAX) problems.push(`green stop ${c.at} ${c.literal} max(R,B)/G ${ratio.toFixed(3)} > ${GREEN_CHROMA_RATIO_MAX} (not near-pure green)`);
-    if (c.a >= 0.5) {
-      for (const base of receiver) {
-        const seenExcess = greenExcess(over(c, base));
-        if (seenExcess < DETECTOR_GREEN_SEED * 3) {
-          problems.push(`green stop ${c.at} over receiver stop ${base.at} G-max(R,B) ${seenExcess.toFixed(1)} < ${DETECTOR_GREEN_SEED * 3}`);
-        }
-      }
-    }
+    if (c.a > WEAK_ALPHA_MAX) problems.push(`green stop ${c.at} ${c.literal} alpha ${c.a} > ${WEAK_ALPHA_MAX} (opaque, not a weak return)`);
+    const seen = over(c, base);
+    const excess = greenExcess(seen);
+    if (excess > WEAK_GREEN_EXCESS[1]) problems.push(`green stop ${c.at} over receiver G-max(R,B) ${excess.toFixed(1)} > ${WEAK_GREEN_EXCESS[1]} (neon)`);
   }
-  const core = green.find((c) => c.at === 0);
-  if (core.g < 240) problems.push(`green core ${core.literal} G ${core.g} < 240 (no longer a bright fluorescent return)`);
-  if (core.r > core.g * 0.1) problems.push(`green core ${core.literal} R ${core.r} > 10% of G (drifts to yellow/white)`);
-  assert.deepEqual(problems, [], 'display palette violates camera exposure/chroma headroom');
+  const coreStop = green.find((c) => c.at === 0);
+  assert.ok(coreStop, 'gradient must start at BLOB_CORE');
+  const core = over(coreStop, base);
+  for (const ch of ['r', 'g', 'b']) {
+    const [lo, hi] = WEAK_CORE_RGB[ch];
+    if (core[ch] < lo || core[ch] > hi) problems.push(`core over receiver ${ch.toUpperCase()} ${core[ch].toFixed(1)} outside ${lo}-${hi}`);
+  }
+  const coreExcess = greenExcess(core);
+  if (coreExcess < WEAK_GREEN_EXCESS[0] || coreExcess > WEAK_GREEN_EXCESS[1]) {
+    problems.push(`core over receiver G-max(R,B) ${coreExcess.toFixed(1)} outside ${WEAK_GREEN_EXCESS.join('-')}`);
+  }
+  assert.deepEqual(problems, [], 'receiver/green palette does not match the weak frosted video target');
 });
 
-test('formal catcher uses a fixed matte receiver with a thick plus and thin X', () => {
-  assert.match(html, /function drawReceiverDisc\(/,
-    'the formal example needs the fixed circular receiver behind the green light');
+test('formal catcher keeps a thick plus and thin X over the real frosted receiver', () => {
   assert.match(html, /const CROSS_A_WIDTH_PX = num\('crossAW', 6\);/,
     'the upright plus must be the thicker reticle');
   assert.match(html, /const CROSS_B_WIDTH_PX = num\('crossBW', 3\);/,
     'the diagonal X must be visibly thinner');
-  assert.match(html, /const RECEIVER_RADIUS_PX = num\('receiverR', BLOB_RADIUS_PX \* 3\);/,
-    'the 8 mm green petals should occupy about one third of the inner silver disc');
   assert.match(html, /const RECEIVER_FACE_COLOR = '#[0-9a-f]{6}';/i,
-    'the inner disc and petal gaps share one explicit neutral receiver gray (see palette headroom test)');
+    'petal gaps share one explicit frosted receiver tone (see weak-green palette test)');
   assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_B_WIDTH_PX, CROSS_B_COLOR\)/);
   assert.match(html, /drawCrossArm\(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR\)/);
 });
@@ -211,6 +270,18 @@ test('retired quadrant target and centre-hit overlays stay absent', () => {
     'drawSpot', 'positionAt', '#ff2bd6', 'CENTER HIT', '#fff200',
   ]) {
     assert.ok(!html.includes(stale), `retired target artifact still present: ${stale}`);
+  }
+});
+
+test('hand-drawn environment, clutter, dark receiver and photo annulus are retired', () => {
+  // The real scene already contains the actual annulus and frosted receiver;
+  // redrawing any of these would cover or double the real target.
+  for (const stale of [
+    'drawEnvironment', 'drawControlledClutter', 'drawReceiverDisc', 'drawSilverRing',
+    'formal-silver-ring.png', 'RING_IMAGE', 'RING_SOURCE', 'RECEIVER_RADIUS_PX',
+    'ENV_', 'CLUTTER_',
+  ]) {
+    assert.ok(!html.includes(stale), `retired hand-drawn scene artifact still present: ${stale}`);
   }
 });
 

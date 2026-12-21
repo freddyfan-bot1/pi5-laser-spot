@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>IR Catcher Alignment Stage</title>
 <style>
-  html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#e6e3dd;overflow:hidden}
   body{cursor:none}
-  #stage{display:block;width:100vw;height:100vh;background:#000}
+  #stage{display:block;width:100vw;height:100vh;background:#e6e3dd}
   #hud{position:fixed;left:6px;bottom:4px;margin:0;color:#3a3a42;
        font:10px/1.25 ui-monospace,"DejaVu Sans Mono",monospace;
        white-space:pre;pointer-events:none;user-select:none;z-index:2}
@@ -45,15 +45,22 @@ const PANEL_DIAGONAL_MM = 127;
 const TARGET_GLOW_DIAMETER_MM = 8;
 const PX_PER_MM = Math.hypot(STAGE_W, STAGE_H) / PANEL_DIAGONAL_MM;
 
-// Bright region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
-// the lit disc whose gray separators form the eight petals. Query parameters remain
-// available for bounded diagnostics without changing the production default.
+// Lit region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
+// the lit disc whose frosted separators form the eight petals. Query parameters
+// remain available for bounded diagnostics without changing the production default.
 const BLOB_RADIUS_PX = num('blobR', TARGET_GLOW_DIAMETER_MM * PX_PER_MM / 2);
 const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.98);
-const RECEIVER_RADIUS_PX = num('receiverR', BLOB_RADIUS_PX * 3);
-const RING_SOURCE = Object.freeze({ w: 204, h: 198, cx: 102, cy: 99, outerR: 96, innerR: 74 });
-const RECEIVER_FACE_COLOR = '#3a3c3b';
-const BLOB_CORE = '#10ff20';
+// Second company video (2026-12-17): the receiver inside the silver frame is
+// frosted white and the 米 return is a weak, translucent pale green.
+// User request (2026-12-18): the screen is too bright. No hardware backlight is
+// exposed on HDMI-A-1, so the real scene is dimmed 15% on the page and the
+// receiver neutral is the same frosted face (#d2d0d1) scaled by 0.85.
+const SCENE_BRIGHTNESS = 0.85;
+const RECEIVER_FACE_COLOR = '#b3b1b2';
+// User request (2026-12-18): green brightness reduced another 10% — only the
+// catcher gradient alphas are scaled by 0.9 (same RGB/hue and geometry);
+// scene brightness stays 0.85.
+const BLOB_CORE = 'rgba(125,255,140,0.495)';
 const CROSS_A_COLOR = RECEIVER_FACE_COLOR;
 const CROSS_B_COLOR = RECEIVER_FACE_COLOR;
 const CROSS_A_WIDTH_PX = num('crossAW', 6);
@@ -65,9 +72,14 @@ const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d', { alpha: false });
 const hud = document.getElementById('hud');
-const RING_IMAGE = new Image();
-RING_IMAGE.decoding = 'async';
-RING_IMAGE.src = './assets/formal-silver-ring.png';
+// The supplied second company video IS the scene: one real 800x480 frame,
+// ring centre at stage (400,240), its own weak-green petals inpainted away.
+const SCENE_IMAGE = new Image();
+SCENE_IMAGE.decoding = 'async';
+SCENE_IMAGE.src = './assets/company-real-scene.png';
+// Real ring measured in that 800x480 scene (stage px): frosted-disc edge and
+// silver outer edge. The fixed 米 separators are centred on it.
+const REAL_RING_GEOMETRY = Object.freeze({ cx: 400, cy: 240, innerR: 97.09, outerR: 127.78 });
 if (!SHOW_HUD) hud.classList.add('off');
 
 let dpr = 1;
@@ -88,46 +100,30 @@ let fpsEma = 0;
 let lastRaf = t0;
 let lastDraw = t0 - RENDER_INTERVAL_MS;
 
-/** Fixed matte optical receiver behind the fluorescent return. */
-function drawReceiverDisc(cx, cy) {
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, RECEIVER_RADIUS_PX);
-  g.addColorStop(0, RECEIVER_FACE_COLOR);
-  g.addColorStop(0.82, '#383a39');
-  g.addColorStop(0.95, '#323533');
-  g.addColorStop(1, '#2c2f2d');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(cx, cy, RECEIVER_RADIUS_PX, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-/** The supplied photograph, restricted to its metal annulus. */
-function drawSilverRing(cx, cy) {
-  if (!RING_IMAGE.complete || !RING_IMAGE.naturalWidth) return;
-  const scale = RECEIVER_RADIUS_PX / RING_SOURCE.innerR;
-  const outerRadius = RING_SOURCE.outerR * scale;
+/**
+ * The real second-video scene (silver ring, frosted receiver, monitor,
+ * equipment, cables) as the full-stage background, 1:1. A light neutral fill
+ * stands in only until the local PNG has decoded, never a black frame.
+ */
+function drawRealScene() {
+  if (!SCENE_IMAGE.complete || !SCENE_IMAGE.naturalWidth) {
+    ctx.fillStyle = RECEIVER_FACE_COLOR;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    return;
+  }
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
-  ctx.arc(cx, cy, RECEIVER_RADIUS_PX, 0, Math.PI * 2, true);
-  ctx.clip('evenodd');
-  ctx.drawImage(
-    RING_IMAGE,
-    cx - RING_SOURCE.cx * scale,
-    cy - RING_SOURCE.cy * scale,
-    RING_SOURCE.w * scale,
-    RING_SOURCE.h * scale,
-  );
+  ctx.filter = `brightness(${SCENE_BRIGHTNESS})`;
+  ctx.drawImage(SCENE_IMAGE, 0, 0, STAGE_W, STAGE_H);
   ctx.restore();
 }
 
-/** Bright IR-catcher return: smooth luminance falloff centred on the blob. */
+/** Weak IR-catcher return: translucent pale-green falloff over the frosted receiver. */
 function drawCatcherBlob(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
   g.addColorStop(0, BLOB_CORE);
-  g.addColorStop(0.30, 'rgba(14,255,30,0.96)');
-  g.addColorStop(0.68, 'rgba(10,236,26,0.82)');
-  g.addColorStop(0.90, 'rgba(6,200,20,0.35)');
+  g.addColorStop(0.30, 'rgba(130,255,145,0.477)');
+  g.addColorStop(0.68, 'rgba(145,250,158,0.36)');
+  g.addColorStop(0.90, 'rgba(165,240,175,0.162)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.save();
   ctx.filter = 'blur(0.8px)';
@@ -138,7 +134,7 @@ function drawCatcherBlob(cx, cy) {
   ctx.restore();
 }
 
-/** One receiver-gray separator through (cx,cy), cutting the light into petals. */
+/** One frosted-receiver separator through (cx,cy), cutting the light into petals. */
 function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -151,9 +147,9 @@ function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
 }
 
 /**
- * Fixed gray separators, clipped to the moving lit circle. The thicker upright
- * plus and thinner diagonal X reveal the receiver face and leave eight green
- * petals matching the physical reference photograph.
+ * Fixed frosted separators, clipped to the moving lit circle. The thicker
+ * upright plus and thinner diagonal X reveal the frosted receiver and leave
+ * eight weak green petals matching the second company video.
  */
 function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
   const span = EFFECTIVE_RADIUS_PX * 2 + Math.hypot(cx - blobX, cy - blobY) * 2;
@@ -192,12 +188,9 @@ function frame(now) {
   const armsADeg = CROSS_A_NOMINAL_DEG;
   const armsBDeg = CROSS_B_NOMINAL_DEG;
 
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-  drawReceiverDisc(STAGE_W / 2, STAGE_H / 2);
-  drawSilverRing(STAGE_W / 2, STAGE_H / 2);
+  drawRealScene();
   drawCatcherBlob(blobX, blobY);
-  drawCrossPair(STAGE_W / 2, STAGE_H / 2, blobX, blobY, armsADeg, armsBDeg);
+  drawCrossPair(REAL_RING_GEOMETRY.cx, REAL_RING_GEOMETRY.cy, blobX, blobY, armsADeg, armsBDeg);
 
   frames++;
   if (SHOW_HUD && frames % 10 === 0) {
