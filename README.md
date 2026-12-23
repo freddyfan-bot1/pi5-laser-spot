@@ -463,6 +463,10 @@ Read-only; `POST`/`PUT`/`DELETE`/`PATCH` return 405. A JPEG is served only when
 Results older than `stale_ms` (1000) report `stale: true` and `valid: false`,
 and their operator-facing status reverts to 追蹤中.
 
+`cross_detection` reports whether the removable plus is installed
+(`installed` / `removed` / `undetermined`), independently of `status`; it is
+`null` when the feature is disabled. See `docs/DETECTOR_TUNING.md` section 4.5.
+
 ### Quest 3 大字操作面板
 
 在 Quest Browser 開啟：

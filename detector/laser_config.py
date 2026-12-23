@@ -226,6 +226,24 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # it explicitly; the upper bound is the confidence cap itself.
     "min_alignment_confidence": 0.20,
 
+    # ---- removable plus: installed / removed / undetermined (laser_cross.py) ----
+    # Lengths are fractions of the ring's outer radius. A config file may give only
+    # some of these keys; the others keep the defaults below.
+    "cross_detection": {
+        "enabled": False,
+        "removable": True,         # false: never report `removed`
+        "confirm_frames": 3,       # consecutive analysed frames with one verdict
+        "lit_radius": 0.23,        # radius of the green return
+        "plus_width": 0.047,
+        "x_width": 0.0235,
+        "centre_exclusion": 0.04,  # radius around the crossing left out of the fit
+        "min_amplitude": 20.0,     # green excess of the lit disc, gray levels
+        "present_min": 0.55,       # line contrast at or above: the line is there
+        "absent_max": 0.30,        # at or below: it is not
+        "max_stderr": 0.12,        # above: the line cannot be judged
+        "min_petal_light": 0.4,    # a petal below this share of its light is covered
+    },
+
     # ---- CJK overlay ----
     # null = probe the known system font paths. A real CJK font is a deployment
     # prerequisite; see README.
@@ -401,6 +419,37 @@ def resolve_reference_mode(cfg: Dict[str, Any]) -> str:
 # The nominal arm slots `arm_reference_angles_deg` is indexed by. Kept local so
 # config validation does not import the OpenCV-dependent feature module.
 _NOMINAL_ARM_ANGLES = (0.0, 45.0, 90.0, 135.0)
+
+
+def _validate_cross(value: Any) -> Dict[str, Any]:
+    """The complete, checked `cross_detection` block."""
+    defaults = DEFAULT_CONFIG["cross_detection"]
+    if not isinstance(value, dict):
+        raise ValueError("cross_detection must be an object")
+    unknown = set(value) - set(defaults)
+    if unknown:
+        raise ValueError(f"cross_detection has unknown keys: {sorted(unknown)}")
+    cross = {**defaults, **value}
+    for key in ("enabled", "removable"):
+        if not isinstance(cross[key], bool):
+            raise ValueError(f"cross_detection.{key} must be a boolean")
+    frames = cross["confirm_frames"]
+    if isinstance(frames, bool) or not isinstance(frames, int) or not 1 <= frames <= 25:
+        raise ValueError("cross_detection.confirm_frames must be an integer within 1..25")
+    for key, high in (("lit_radius", 1.0), ("plus_width", 1.0), ("x_width", 1.0),
+                      ("centre_exclusion", 1.0), ("min_amplitude", 255.0),
+                      ("present_min", 1.0), ("absent_max", 1.0), ("max_stderr", 1.0),
+                      ("min_petal_light", 1.0)):
+        number = cross[key]
+        if isinstance(number, bool) or not isinstance(number, (int, float)) \
+                or not (math.isfinite(number) and 0.0 < number < high):
+            raise ValueError(f"cross_detection.{key} must be a number within (0,{high:g})")
+        cross[key] = float(number)
+    if not cross["absent_max"] < cross["present_min"]:
+        raise ValueError("cross_detection.absent_max must be below present_min")
+    if not cross["centre_exclusion"] < cross["lit_radius"]:
+        raise ValueError("cross_detection.centre_exclusion must be below lit_radius")
+    return cross
 
 
 def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -686,6 +735,11 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if mode == "silver_ring" and not cfg["ring_max_step_px"] < cfg["offset_tolerance_px"]:
         # Only the ring lock uses the step; legacy modes keep their tolerances.
         raise ValueError("ring_max_step_px must be below offset_tolerance_px in silver_ring mode")
+
+    cfg["cross_detection"] = _validate_cross(cfg["cross_detection"])
+    if cfg["cross_detection"]["enabled"] and mode != "silver_ring":
+        # The separator geometry is scaled from the ring.
+        raise ValueError("cross_detection needs reference_mode silver_ring")
 
     if cfg["rtsp_transport"] not in ("tcp", "udp"):
         raise ValueError("rtsp_transport must be tcp or udp")

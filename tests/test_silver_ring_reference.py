@@ -579,6 +579,7 @@ V2_CONTRACT_KEYS = (
     "offset_reference_px", "corrected_offset_px", "cross_a_angle_error_deg",
     "cross_b_angle_error_deg", "arms", "exposure", "diagnostics", "target_mm",
     "offset_mm", "calibration_id", "jpeg_url",
+    "cross_detection",   # appended for V3 phase 1B
 )
 V2_DIAGNOSTIC_KEYS = (
     "reason", "frame_width", "frame_height", "stale_threshold_ms", "ema_alpha",

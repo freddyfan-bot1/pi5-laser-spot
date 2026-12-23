@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from laser_config import resolve_reference_mode
+from laser_cross import CrossResult
 from laser_diagnose import STATUS_TEXT_ZH, Diagnosis
 from laser_features import FrameFeatures
 
@@ -67,6 +68,9 @@ CONTRACT_KEYS: Tuple[str, ...] = (
     "offset_mm",
     "calibration_id",
     "jpeg_url",
+    # Whether the removable plus is installed (laser_cross.py). Independent of
+    # `status`; null when cross_detection is disabled.
+    "cross_detection",
 )
 
 DIAGNOSTIC_KEYS: Tuple[str, ...] = (
@@ -123,6 +127,7 @@ class LatestStore:
         self._capture_time: Optional[float] = None
         self._features: Optional[FrameFeatures] = None
         self._diagnosis: Optional[Diagnosis] = None
+        self._cross: Optional[CrossResult] = None
         self._filtered: Optional[Tuple[float, float]] = None
         self._frame_width = 0
         self._frame_height = 0
@@ -141,6 +146,7 @@ class LatestStore:
         frame_height: int,
         capture_time: float,
         jpeg_bytes: Optional[bytes] = None,
+        cross: Optional[CrossResult] = None,
     ) -> Dict[str, Any]:
         """Commit one frame result and return its snapshot."""
         with self._lock:
@@ -172,6 +178,7 @@ class LatestStore:
             self._seq += 1
             self._features = features
             self._diagnosis = diagnosis
+            self._cross = cross
             self._capture_time = float(capture_time)
             self._frame_width = int(frame_width)
             self._frame_height = int(frame_height)
@@ -301,6 +308,13 @@ class LatestStore:
             spot_area = features.spot_area_px if (present and features is not None) else None
             arms_found = len(features.lines) if (present and features is not None) else 0
 
+        if not self._cfg["cross_detection"]["enabled"]:
+            cross = None
+        elif present and self._cross is not None:
+            cross = self._cross.as_dict()
+        else:
+            cross = CrossResult(reason=reason).as_dict()
+
         diagnostics = {
             "reason": reason,
             "frame_width": self._frame_width,
@@ -354,6 +368,7 @@ class LatestStore:
             "offset_mm": None,
             "calibration_id": None,
             "jpeg_url": f"/api/laser/frame.jpg?seq={self._seq}",
+            "cross_detection": cross,
         }
         # Key order is the published contract order.
         ordered = {key: snap[key] for key in CONTRACT_KEYS}

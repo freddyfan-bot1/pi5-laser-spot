@@ -30,6 +30,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from laser_config import load_config  # noqa: E402
+from laser_cross import CrossTracker  # noqa: E402
 from laser_diagnose import AlignmentTracker  # noqa: E402
 from laser_features import FeatureAnalyzer  # noqa: E402
 from laser_main import prepare_processing_frame  # noqa: E402
@@ -47,6 +48,8 @@ def main():
     overrides = json.loads(args.set) if args.set else None
     cfg = load_config(args.config, overrides=overrides)
     analyzer, tracker = FeatureAnalyzer(cfg), AlignmentTracker(cfg)
+    cross = CrossTracker(cfg) if cfg["cross_detection"]["enabled"] else None
+    crosses = collections.Counter()
     cap = cv2.VideoCapture(args.clip)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     statuses, reasons, times = collections.Counter(), collections.Counter(), []
@@ -65,19 +68,25 @@ def main():
         diagnosis = tracker.update(features)
         statuses[diagnosis.status] += 1
         reasons[str(features.reason)] += 1
+        plus = cross.update(frame, features) if cross else None
+        if plus:
+            crosses[plus.status] += 1
         shown += 1
         if shown % args.every:
             continue
         corrected = diagnosis.corrected_offset_px
         text = "-" if corrected is None else f"({corrected[0]:+5.1f},{corrected[1]:+5.1f}) |{math.hypot(*corrected):4.1f}|"
         hints = ", ".join(f"{f.part} {f.direction} {f.magnitude:.1f}" for f in (diagnosis.findings or ()))
-        print(f"t={index / fps:5.1f}s {diagnosis.status:<13} {str(features.reason):<15} corrected={text} {hints}")
+        print(f"t={index / fps:5.1f}s {diagnosis.status:<13} {str(features.reason):<15} corrected={text} "
+              f"{'plus=' + plus.status if plus else ''} {hints}")
     if not times:
         print("no frames read")
         return 2
     t = np.array(times)
     print("status", dict(statuses))
     print("reason", dict(reasons))
+    if cross:
+        print("plus", dict(crosses))
     print(f"measure ms p50={np.percentile(t, 50):.1f} p95={np.percentile(t, 95):.1f} max={t.max():.1f}")
     return 0
 

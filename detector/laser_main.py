@@ -48,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from laser_api import make_server  # noqa: E402
 from laser_config import load_config  # noqa: E402
+from laser_cross import CrossTracker  # noqa: E402
 from laser_diagnose import AlignmentTracker  # noqa: E402
 from laser_features import FeatureAnalyzer  # noqa: E402
 from laser_overlay import draw_overlay  # noqa: E402
@@ -121,6 +122,7 @@ class FrameProcessor:
         # pixels through this same object, so there is no path the smoke run
         # takes that the service does not.
         self.analyzer = analyzer or FeatureAnalyzer(cfg)
+        self._cross = CrossTracker(cfg) if cfg["cross_detection"]["enabled"] else None
         self._scheduler = AnalysisScheduler(cfg)
         self._jpeg_params = [int(cv2.IMWRITE_JPEG_QUALITY), int(cfg["jpeg_quality"])]
         self.analyses = 0
@@ -135,8 +137,9 @@ class FrameProcessor:
         if self._scheduler.should_analyse(tick):
             features = self.analyzer.measure(frame)
             diagnosis = self._tracker.update(features)
-            snapshot = self._store.publish(features, diagnosis,
-                                           frame.shape[1], frame.shape[0], captured_at)
+            cross = self._cross.update(frame, features) if self._cross else None
+            snapshot = self._store.publish(features, diagnosis, frame.shape[1],
+                                           frame.shape[0], captured_at, cross=cross)
             self.analyses += 1
             annotated = self._annotate(frame, snapshot)
             ok, buf = cv2.imencode(".jpg", annotated, self._jpeg_params)
@@ -156,6 +159,8 @@ class FrameProcessor:
         """Publish an explicit no-measurement result and annotate the outage."""
         features = self.analyzer.measure_source_lost()
         diagnosis = self._tracker.update(features)
+        if self._cross:
+            self._cross.reset()
         snapshot = self._store.publish(features, diagnosis,
                                        frame.shape[1], frame.shape[0], now)
         annotated = self._annotate(frame, snapshot)

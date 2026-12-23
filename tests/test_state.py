@@ -92,6 +92,7 @@ class TestContract(unittest.TestCase):
                 "raw_offset_px", "offset_reference_px", "corrected_offset_px",
                 "cross_a_angle_error_deg", "cross_b_angle_error_deg", "arms", "exposure",
                 "diagnostics", "target_mm", "offset_mm", "calibration_id", "jpeg_url",
+                "cross_detection",
             ],
         )
 

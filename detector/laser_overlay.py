@@ -88,12 +88,15 @@ def status_label(snapshot: Dict[str, Any], renderer: TextRenderer) -> str:
 
 
 def finding_labels(snapshot: Dict[str, Any], renderer: TextRenderer) -> List[str]:
-    """One line per finding: part + direction + amount."""
+    """One line per finding, then the removable plus when it is being checked."""
     out: List[str] = []
     for finding in snapshot.get("findings") or []:
         chinese = finding.get("text") or ""
         english = finding.get("text_en") or chinese
         out.append(renderer.label(chinese, english))
+    cross = snapshot.get("cross_detection")
+    if cross:
+        out.append(renderer.label(cross["message"], cross["message_en"]))
     return out
 
 
