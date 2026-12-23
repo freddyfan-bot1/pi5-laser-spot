@@ -328,5 +328,6 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 | 2026-12-18 09:40 | `offset_reference_px` 改為 [0, −1.8] | 048f13f | `offset-ref-y-20261218T094021Z` |
 | 2026-12-18 14:46 | `offset_tolerance_px` 6.0 → 4.0 | 1728436 | `tolerance-4px-20261218T144637Z` |
 | 2026-12-18 16:03 | `offset_tolerance_px` 4.0 → 3.0，`ring_max_step_px` 3.0 → 2.0 | 6faf762 | `tolerance-3px-20261218T160323Z` |
+| 2026-12-23 15:43 | 可拆卸十字辨識（V3 1B），`offset_reference_px` 改為 [−0.9, −3.2] | df5aa82 + 599a7fd | `v3-phase1b-20261223T154310Z` |
 
 之後每次調整都在這張表加一列。
