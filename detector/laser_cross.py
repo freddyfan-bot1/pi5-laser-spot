@@ -47,7 +47,7 @@ _LIT_LEVEL = (1.0, 0.96, 0.73, 0.33, 0.0)
 _BLUR_PX = 1.0            # camera blur applied to the model
 _FIT_RADII = 1.5          # fit this many lit radii around the spot: disc + background
 _MIN_FIT_PX = 100
-_MIN_PETAL_PX = 20        # lit pixels a petal needs before its brightness is judged
+_MIN_PETAL_PX = 8         # bright pixels a petal needs before it is judged
 
 
 @dataclass(frozen=True)
@@ -140,13 +140,15 @@ def measure_cross(frame: np.ndarray, features: FrameFeatures, cfg: Dict[str, Any
         return CrossResult(reason="cross_not_lit")
 
     # Between the lines the light must be there: a petal much darker than the fit
-    # is covered by something, and a cover can pass for a line.
+    # is covered by something, and a cover can pass for a line. Only pixels the fit
+    # says are bright count; a sliver that is nearly all line proves nothing.
     received = values - design[:, :3] @ fit[:3]
     expected = design[:, 3:] @ fit[3:]
     petal = (np.degrees(np.arctan2(v[use], u[use])) % 360.0 // 45.0).astype(int)
-    judged = np.bincount(petal, lit[use] > 0.5, minlength=8) >= _MIN_PETAL_PX
-    got = np.bincount(petal, received, minlength=8)
-    want = np.bincount(petal, expected, minlength=8)
+    bright = expected > 0.5 * amplitude
+    judged = np.bincount(petal, bright, minlength=8) >= _MIN_PETAL_PX
+    got = np.bincount(petal, received * bright, minlength=8)
+    want = np.bincount(petal, expected * bright, minlength=8)
     covered = bool(np.any(got[judged] < float(cross["min_petal_light"]) * want[judged]))
 
     status, reason = _classify(contrast, stderr, cross)
