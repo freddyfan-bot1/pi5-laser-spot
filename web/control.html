@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模擬器控制台</title>
+<style>
+  body{margin:0 auto;padding:20px;max-width:640px;background:#f4f3f0;color:#26262b;
+       font:16px/1.5 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:0 0 10px}
+  section{background:#fff;border:1px solid #d8d5ce;border-radius:8px;padding:16px;margin-top:16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .row{display:flex;gap:8px;align-items:center}
+  button{font:inherit;padding:10px 12px;border:1px solid #8d8a83;border-radius:6px;background:#fff;color:inherit;cursor:pointer}
+  button:hover:enabled{background:#eceae5} button:disabled{opacity:.45;cursor:default}
+  button:focus-visible{outline:3px solid #2f6fb0;outline-offset:1px}
+  .knob button{flex:1;white-space:nowrap} .knob p{margin:0 0 6px}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dd{margin:0}
+  small{color:#5d5b56}
+</style>
+</head>
+<body>
+<h1>模擬器控制台</h1>
+<small>這裡顯示的是模擬器的真實狀態，不是偵測結果。</small>
+
+<section>
+  <h2>目前狀態</h2>
+  <dl>
+    <dt>螢幕連線</dt><dd id="online" role="status">連線中</dd>
+    <dt>十字（＋）</dt><dd id="plus">–</dd>
+    <dt>光點模式</dt><dd id="mode">–</dd>
+    <dt>光點偏移</dt><dd id="offset">–</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>十字拆除</h2>
+  <div class="row">
+    <button data-cmd='{"type":"remove_plus"}'>拆除＋ 2 秒</button>
+    <button id="auto">開啟隨機拆除</button>
+  </div>
+</section>
+
+<section>
+  <h2>偏轉鏡旋鈕</h2>
+  <div class="grid" id="knobs"></div>
+  <p><small>按任一旋鈕會暫停自動漂移，從目前位置開始移動。方向為暫定值，尚未經實機驗證。</small></p>
+</section>
+
+<section>
+  <button data-cmd='{"type":"reset"}'>全部重設，恢復自動漂移</button>
+</section>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const KNOBS = [
+  ['A-X', '鏡 A 右上', '右', '左'],
+  ['B-X', '鏡 B 右上', '右', '左'],
+  ['A-Y', '鏡 A 左下', '下', '上'],
+  ['B-Y', '鏡 B 左下', '下', '上'],
+];
+for (const [id, place, cw, ccw] of KNOBS) {
+  const box = document.createElement('div');
+  box.className = 'knob';
+  box.innerHTML = `<p><b>${id}</b> ${place}，累計 <span id="n-${id}">0</span> 步</p><div class="row">
+    <button data-cmd='{"type":"knob","knob":"${id}","rotation":"CCW"}'>↺ 逆時針（${ccw}）</button>
+    <button data-cmd='{"type":"knob","knob":"${id}","rotation":"CW"}'>↻ 順時針（${cw}）</button></div>`;
+  $('knobs').append(box);
+}
+
+let autoOn = false;
+async function send(command) {
+  try {
+    const res = await fetch('/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+  } catch {
+    show({ online: false, status: null }, '指令沒有送出，請確認控制伺服器還在執行');
+  }
+}
+for (const b of document.querySelectorAll('button[data-cmd]')) {
+  b.addEventListener('click', () => send(JSON.parse(b.dataset.cmd)));
+}
+$('auto').addEventListener('click', () => send({ type: 'auto', enabled: !autoOn }));
+
+const setText = (id, text) => {
+  if ($(id).textContent !== text) $(id).textContent = text;
+};
+function show({ online, status }, problem) {
+  setText('online', online ? '已連線' : (problem || '螢幕頁面沒有連上'));
+  for (const b of document.querySelectorAll('button')) b.disabled = !online;
+  if (!online) {
+    for (const id of ['plus', 'mode', 'offset']) setText(id, '–');
+    return;
+  }
+  autoOn = status.autoRemoval;
+  setText('auto', autoOn ? '關閉隨機拆除' : '開啟隨機拆除');
+  setText('plus', status.plusInstalled ? '已安裝' : '已拆除');
+  setText('mode', status.mode === 'manual' ? '手動旋鈕' : '自動漂移');
+  const [x, y] = status.offsetPx;
+  setText('offset', `水平 ${x.toFixed(1)}、垂直 ${y.toFixed(1)}（螢幕像素）`);
+  for (const [id, n] of Object.entries(status.knobSteps)) setText(`n-${id}`, String(n));
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/status', { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+    show(await res.json());
+  } catch {
+    show({ online: false, status: null }, '連不到控制伺服器');
+  }
+  setTimeout(refresh, 250);
+}
+refresh();
+</script>
+</body>
+</html>

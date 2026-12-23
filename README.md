@@ -31,6 +31,28 @@ intersection, together looking like the glyph 米.
 > which way the cross must be rotated. Re-deriving that mapping against real
 > optics is a separate calibration job that this repository does not do.
 
+### Operator tests: removable plus and manual knobs
+
+The upright plus can be hidden for 2 s (it comes back by itself; the X stays),
+and four virtual mirror knobs can move the spot. Both are driven from a control
+page in the operator's own browser, never from the kiosk screen:
+
+```bash
+ssh -t -L 8092:127.0.0.1:8092 pi5 python3 /opt/pi5-laser-spot/bin/sim_control_server.py
+# then open http://127.0.0.1:8092/ ; Ctrl-C ends the session
+```
+
+- The server is loopback only, started by hand, and not a service. Without it
+  the kiosk shows the stock 10 s drift. If it stops during a session, the kiosk
+  returns to that drift and restores the plus after about 5 s.
+- Turning a knob pauses the drift; reset resumes it on its original timeline.
+  Step and limit are in `web/scenario.js`. Knob directions are the PoC mapping
+  and have not been verified on real mirrors.
+- Random removal is **off** by default. Switch it on from the control page, or
+  with `?crossAuto=1` (`crossAutoMin`, `crossAutoMax` in ms, `crossSeed`).
+- The server prints commands and removed/restored events with UTC time. Use
+  them to score recordings, never as detector input.
+
 ## How the detection works
 
 Pixels only. The detector never reads `web/motion.js`, a seed, a query string,

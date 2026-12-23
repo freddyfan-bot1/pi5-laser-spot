@@ -25,8 +25,11 @@ import {
   CROSS_A_NOMINAL_DEG,
   CROSS_B_NOMINAL_DEG,
   alignmentAt,
+  makeRng,
   planCycle,
 } from './motion.js';
+import { SCENARIO_DEFAULTS, createScenario } from './scenario.js';
+import { startControlLink } from './control-link.js';
 
 // ---- kiosk options via query string (no on-screen controls in kiosk mode) ----
 const q = new URLSearchParams(location.search);
@@ -69,6 +72,16 @@ const SHOW_HUD = q.get('hud') === '1';
 const KIOSK_RENDER_FPS = 10;
 const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
 
+// Removable plus and manual knobs (operator tests). Random removal is off by
+// default: ?crossAuto=1 enables it, ?crossSeed= makes its schedule replayable.
+const scenario = createScenario({
+  autoRemoval: q.get('crossAuto') === '1',
+  autoIntervalMs: [
+    num('crossAutoMin', SCENARIO_DEFAULTS.autoIntervalMs[0]),
+    num('crossAutoMax', SCENARIO_DEFAULTS.autoIntervalMs[1]),
+  ],
+}, q.has('crossSeed') ? makeRng(num('crossSeed', 0)) : Math.random);
+
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d', { alpha: false });
 const hud = document.getElementById('hud');
@@ -99,6 +112,20 @@ let frames = 0;
 let fpsEma = 0;
 let lastRaf = t0;
 let lastDraw = t0 - RENDER_INTERVAL_MS;
+scenario.start(t0);
+
+/**
+ * Spot centre at `now`: mirrorA -> dx -> horizontal, mirrorB -> dy -> vertical,
+ * following the stock drift unless an operator is turning knobs.
+ */
+function blobCentre(now) {
+  const manual = scenario.manualOffset;
+  if (manual) {
+    return { x: REAL_RING_GEOMETRY.cx + manual.dx, y: REAL_RING_GEOMETRY.cy + manual.dy };
+  }
+  const a = alignmentAt(now - t0, CONFIG);
+  return { x: a.x * STAGE_W, y: a.y * STAGE_H };
+}
 
 /**
  * The real second-video scene (silver ring, frosted receiver, monitor,
@@ -149,9 +176,10 @@ function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
 /**
  * Fixed frosted separators, clipped to the moving lit circle. The thicker
  * upright plus and thinner diagonal X reveal the frosted receiver and leave
- * eight weak green petals matching the second company video.
+ * eight weak green petals matching the second company video. The plus is a
+ * removable part; the X is always there.
  */
-function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
+function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg, plusInstalled) {
   const span = EFFECTIVE_RADIUS_PX * 2 + Math.hypot(cx - blobX, cy - blobY) * 2;
   ctx.save();
   ctx.beginPath();
@@ -160,8 +188,10 @@ function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg) {
   for (const deg of armsBDeg) {
     drawCrossArm(cx, cy, deg, span, CROSS_B_WIDTH_PX, CROSS_B_COLOR);
   }
-  for (const deg of armsADeg) {
-    drawCrossArm(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR);
+  if (plusInstalled) {
+    for (const deg of armsADeg) {
+      drawCrossArm(cx, cy, deg, span, CROSS_A_WIDTH_PX, CROSS_A_COLOR);
+    }
   }
   ctx.restore();
 }
@@ -173,6 +203,7 @@ function frame(now) {
 
   const t = now - t0;
   const a = alignmentAt(t, CONFIG);
+  scenario.tick(now);
 
   const dt = now - lastRaf;
   lastRaf = now;
@@ -181,16 +212,15 @@ function frame(now) {
     fpsEma = fpsEma ? fpsEma * 0.9 + inst * 0.1 : inst;
   }
 
-  // mirrorA -> dx -> horizontal blob offset, mirrorB -> dy -> vertical offset.
   // The 米 reference is fixed: upright + at 0/90, thin X at 45/135.
-  const blobX = a.x * STAGE_W;
-  const blobY = a.y * STAGE_H;
+  const { x: blobX, y: blobY } = blobCentre(now);
   const armsADeg = CROSS_A_NOMINAL_DEG;
   const armsBDeg = CROSS_B_NOMINAL_DEG;
 
   drawRealScene();
   drawCatcherBlob(blobX, blobY);
-  drawCrossPair(REAL_RING_GEOMETRY.cx, REAL_RING_GEOMETRY.cy, blobX, blobY, armsADeg, armsBDeg);
+  drawCrossPair(REAL_RING_GEOMETRY.cx, REAL_RING_GEOMETRY.cy, blobX, blobY, armsADeg, armsBDeg,
+    scenario.plusInstalled);
 
   frames++;
   if (SHOW_HUD && frames % 10 === 0) {
@@ -202,6 +232,28 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+// Commands from the operator's own browser, only while the loopback control
+// server is running. ?control=0 disables the link entirely.
+if (q.get('control') !== '0') {
+  const offsetAt = (now) => {
+    const blob = blobCentre(now);
+    return { dx: blob.x - REAL_RING_GEOMETRY.cx, dy: blob.y - REAL_RING_GEOMETRY.cy };
+  };
+  startControlLink({
+    url: `http://127.0.0.1:${num('controlPort', 8092)}`,
+    getStatus: () => {
+      const now = performance.now();
+      const { dx, dy } = offsetAt(now);
+      return { ...scenario.snapshot(), nowMs: now, offsetPx: [dx, dy] };
+    },
+    onCommand: (command) => {
+      const now = performance.now();
+      scenario.apply(command, now, offsetAt(now));
+    },
+    onLost: () => scenario.restoreStartup(performance.now()),
+  });
+}
+
 // Expose read-only state for headless probing of the deployed page.
 Object.defineProperty(window, 'opticalStage', {
   value: Object.freeze({
@@ -211,6 +263,7 @@ Object.defineProperty(window, 'opticalStage', {
     sample: (tMs) =>
       alignmentAt(typeof tMs === 'number' ? tMs : performance.now() - t0, CONFIG),
     plan: (cycleIndex) => planCycle(cycleIndex, CONFIG),
+    scenario: () => scenario.snapshot(),
   }),
   writable: false,
 });

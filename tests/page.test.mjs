@@ -297,3 +297,18 @@ test('page exposes a read-only four-factor probe backed by the shared module', (
   assert.match(html, /sample: \(tMs\) =>\s*\n?\s*alignmentAt\(/s);
   assert.match(html, /cycleMs: CYCLE_MS/);
 });
+
+// V3 spec: only the plus is removable; the 米 stays centred on the ring.
+test('only the plus depends on plusInstalled and the reticle centre is the fixed ring', () => {
+  const start = html.indexOf('function drawCrossPair(');
+  const body = html.slice(start, html.indexOf('\n}\n', start));
+  const x = body.indexOf('CROSS_B_WIDTH_PX');
+  const gate = body.indexOf('if (plusInstalled) {');
+  const plus = body.indexOf('CROSS_A_WIDTH_PX');
+  assert.ok(x >= 0 && gate > x && plus > gate, 'X is unconditional, plus is gated');
+  assert.match(html, /drawCrossPair\(REAL_RING_GEOMETRY\.cx, REAL_RING_GEOMETRY\.cy, blobX, blobY,/);
+});
+
+test('random removal is opt-in on the kiosk page', () => {
+  assert.match(html, /autoRemoval: q\.get\('crossAuto'\) === '1'/);
+});
