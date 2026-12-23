@@ -161,11 +161,24 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 | `min_amplitude` | 20 | 光斑綠色強度下限 |
 | `present_min` / `absent_max` | 0.55 / 0.30 | 對比高於前者算有線，低於後者算沒線，中間不判斷。實測已裝約 0.7–1.0、拆除約 −0.2–0.1 |
 | `max_stderr` | 0.12 | 對比的誤差高於這個就當作看不清楚。誤報 `removed` 時先調低這個 |
-| `min_petal_light` | 0.4 | 任一瓣的亮度低於應有的這個比例，就視為被遮住 |
+| `min_petal_light` | 0.4 | 任一瓣的亮度低於應有的這個比例，就視為被遮住（只看應該亮的像素） |
 
 `reason`：`cross_confirming` 確認中 · `cross_x_not_seen` 連 X 都看不清 · `cross_plus_not_observable` 光斑沒照到＋的兩條線 · `cross_covered` 被遮住 · `cross_ambiguous` 證據介於兩者之間 · `cross_weak_light` 光太弱。
 
-實拍驗證（相機位置與亮度 0.85 固定，標準答案來自 `bin/sim_control_server.py` 的事件紀錄）：自然漂移 5 分鐘，40/40 次拆除都抓到，約 0.45 秒（最長 0.6 秒）後確認；光斑推到 stage 上 35 px 遠時 10/17，其餘回報 `undetermined`。兩段都沒有已確認的誤報。**已知限制**：遮擋物剛好像一條線時，已拆除仍可能被判成已安裝（合成手指測試，單幀 5/77）。
+實拍驗證（相機位置與亮度 0.85 固定，標準答案來自 `bin/sim_control_server.py` 的事件紀錄）：自然漂移 5 分鐘，40/40 次拆除都抓到，約 0.45 秒（最長 0.6 秒）後確認；光斑推到 stage 上 35 px 遠時 10/17，其餘回報 `undetermined`。兩段都沒有已確認的誤報。**已知限制**：遮擋物剛好像一條線時，已拆除仍可能被判成已安裝（合成手指測試，單幀 3/530）。
+
+### 4.6 旋鈕指引 `knob_guidance`
+
+把 `findings` 的偏移方向換成「轉哪顆、順時針或逆時針」，結果在 API 的 `knob_guidance`（沒有可信的指引時是空陣列）。不影響 `findings`，也不輸出圈數或角度。順／逆時針以正對螺絲頭為準。
+
+| 參數 | 目前值 | 作用 |
+|---|---|---|
+| `enabled` | true | 關閉時永遠是空陣列 |
+| `profile` / `verified` | `simulator` / false | `simulator` 以外的 profile 必須 `verified=true` 才會輸出。**在實體鏡上確認 A/B 標籤、相機方向和四顆旋鈕的實際位移之前，不要改成 true** |
+| `active_mapping` | x→A-X（順時針向右）、y→B-Y（順時針向下） | 每軸用哪顆旋鈕、哪個方向。實體方向相反時改這裡 |
+| `single_step_adjustment` | true | 只提示偏移較大的一軸（相同時先 X）；false 時兩軸都提示 |
+
+只有狀態是 `please_adjust`、銀環已鎖定、信心值達 `min_alignment_confidence` 時才會輸出。實拍驗證：光斑推到各方向的 3.7 分鐘影片，1027 個有指引的分析幀方向全部正確（以模擬器的實際位置為準）。
 
 ---
 

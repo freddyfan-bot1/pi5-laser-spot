@@ -104,6 +104,11 @@ class TestConfig(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 load_config(overrides={"knob_guidance": bad})
 
+    def test_shipped_profile_is_the_unverified_simulator_mapping(self):
+        guide = load_config(os.path.join(ROOT, "config", "detector.json"))["knob_guidance"]
+        self.assertEqual((guide["enabled"], guide["profile"], guide["verified"]),
+                         (True, "simulator", False))
+
 
 if __name__ == "__main__":
     unittest.main()

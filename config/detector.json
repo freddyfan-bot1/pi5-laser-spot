@@ -44,6 +44,17 @@
   "stable_frames": 3,
   "min_alignment_confidence": 0.20,
 
+  "knob_guidance": {
+    "enabled": true,
+    "profile": "simulator",
+    "verified": false,
+    "active_mapping": {
+      "x": {"knob": "A-X", "cw_direction": "right", "ccw_direction": "left"},
+      "y": {"knob": "B-Y", "cw_direction": "down", "ccw_direction": "up"}
+    },
+    "single_step_adjustment": true
+  },
+
   "cross_detection": {
     "enabled": true,
     "removable": true,
