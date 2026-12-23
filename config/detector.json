@@ -37,12 +37,18 @@
   "arm_history_frames": 2,
 
   "adjustable_crosses": false,
-  "offset_reference_px": [0.0, -1.8],
+  "offset_reference_px": [-0.9, -3.2],
   "arm_reference_angles_deg": [0.0, 45.0, 90.0, 135.0],
   "offset_tolerance_px": 3.0,
   "angle_tolerance_deg": 2.5,
   "stable_frames": 3,
   "min_alignment_confidence": 0.20,
+
+  "cross_detection": {
+    "enabled": true,
+    "removable": true,
+    "confirm_frames": 3
+  },
 
   "overlay_font_path": "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
   "overlay_ascii_font_path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",

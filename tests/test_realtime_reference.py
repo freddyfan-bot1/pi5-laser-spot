@@ -211,9 +211,9 @@ class TestOffsetReferenceConfig(unittest.TestCase):
         self.assertIn("offset_reference_px", data)
         self.assertEqual(data["reference_mode"], "silver_ring")
         # 2026-12-18 dwell calibration: ring centre reads ~1.8 px low (y only).
-        self.assertEqual([float(v) for v in data["offset_reference_px"]], [0.0, -1.8])
+        self.assertEqual([float(v) for v in data["offset_reference_px"]], [-0.9, -3.2])
         loaded = load_config(path=SHIPPED_PATH)["offset_reference_px"]
-        self.assertEqual(loaded, [0.0, -1.8])
+        self.assertEqual(loaded, [-0.9, -3.2])
         legacy = load_config(overrides={"offset_reference_px": list(SHIPPED_REFERENCE)})
         self.assertAlmostEqual(legacy["offset_reference_px"][0], SHIPPED_REFERENCE[0])
         self.assertAlmostEqual(legacy["offset_reference_px"][1], SHIPPED_REFERENCE[1])

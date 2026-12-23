@@ -920,7 +920,7 @@ class TestShippedSilverRingProfile(unittest.TestCase):
         self.assertIsNone(data["fixed_intersection_px"])
         # 2026-12-18 dwell calibration: the edge-band ring centre reads ~1.8 px
         # below the true centre in this camera view (y only).
-        self.assertEqual([float(v) for v in data["offset_reference_px"]], [0.0, -1.8])
+        self.assertEqual([float(v) for v in data["offset_reference_px"]], [-0.9, -3.2])
         self.assertIs(data["adjustable_crosses"], False)
         self.assertEqual(data["spot_color_mode"], "green_excess")
         cfg = load_config(path=SHIPPED_PATH)

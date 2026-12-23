@@ -106,9 +106,9 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 
 | 參數 | 目前值 | 作用 |
 |---|---|---|
-| `offset_reference_px` | `[0.0, -1.8]` | 已知對準時量到的固定偏差（相機 px）。判斷會先減掉它 |
+| `offset_reference_px` | `[-0.9, -3.2]` | 已知對準時量到的固定偏差（相機 px）。判斷會先減掉它 |
 
-目前值的依據：銀環中心在這個相機視角裡整體偏下約 1.8 px，光斑本身沒有偏（用照片特徵比對和米字分隔線兩種方法獨立驗證）。**這個值只適用目前的相機位置。相機移動或重新對焦後必須重新量**（第 7.1 節）。x 方向目前留 0，因為錄影和線上資料的結果不一致（−0.6 到 0）。
+目前值的依據（2026-12-23，相機重新對準後）：線上量兩次各 60 秒，raw 中位數為 (−0.94, −3.18) 和 (−0.94, −3.27)；另一段 5 分鐘錄影在整個漂移範圍擬合出 (−0.8, −2.9)。**這個值只適用目前的相機位置。相機移動或重新對焦後必須重新量**（第 7.1 節）。舊相機位置的值是 [0, −1.8]。
 
 ### 4.3 綠光光斑
 
@@ -144,6 +144,28 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 ### 4.5 其他（一般不需要動）
 
 `analysis_fps`（5）、`output_fps`（10）、`ema_alpha`（0.35，偏移的平滑程度）、`stale_ms`（1000）、曝光相關的 `underexposed_*` / `overexposed_*`、疊圖字型、編碼參數。
+
+### 4.5 可拆卸十字（＋）辨識 `cross_detection`
+
+只判斷＋有沒有裝，不判斷角度，也不影響光路狀態。結果在 API 的 `cross_detection`：`status`（`installed` / `removed` / `undetermined`）、`plus_pattern_detected`（未確認時為 `null`）、`message`、`reason`，以及每條線的對比 `plus_contrast` [0°, 90°]、`x_contrast` [45°, 135°]。對比約 1 代表有暗線，約 0 代表沒有。
+
+長度的單位都是銀環外半徑的比例。設定檔只需要寫想改的鍵，其他用預設值。
+
+| 參數 | 目前值 | 作用 / 何時調 |
+|---|---|---|
+| `enabled` / `removable` | true / true | `removable=false` 時永遠不會回報 `removed` |
+| `confirm_frames` | 3 | 連續幾個新分析幀一致才下結論；任何無效幀都重新計數 |
+| `lit_radius` | 0.23 | 光斑半徑。換光源或接收面時重量 |
+| `plus_width` / `x_width` | 0.047 / 0.0235 | 遮光線寬 |
+| `centre_exclusion` | 0.04 | 交會處不列入計算的半徑 |
+| `min_amplitude` | 20 | 光斑綠色強度下限 |
+| `present_min` / `absent_max` | 0.55 / 0.30 | 對比高於前者算有線，低於後者算沒線，中間不判斷。實測已裝約 0.7–1.0、拆除約 −0.2–0.1 |
+| `max_stderr` | 0.12 | 對比的誤差高於這個就當作看不清楚。誤報 `removed` 時先調低這個 |
+| `min_petal_light` | 0.4 | 任一瓣的亮度低於應有的這個比例，就視為被遮住 |
+
+`reason`：`cross_confirming` 確認中 · `cross_x_not_seen` 連 X 都看不清 · `cross_plus_not_observable` 光斑沒照到＋的兩條線 · `cross_covered` 被遮住 · `cross_ambiguous` 證據介於兩者之間 · `cross_weak_light` 光太弱。
+
+實拍驗證（相機位置與亮度 0.85 固定，標準答案來自 `bin/sim_control_server.py` 的事件紀錄）：自然漂移 5 分鐘，40/40 次拆除都抓到，約 0.45 秒（最長 0.6 秒）後確認；光斑推到 stage 上 35 px 遠時 10/17，其餘回報 `undetermined`。兩段都沒有已確認的誤報。**已知限制**：遮擋物剛好像一條線時，已拆除仍可能被判成已安裝（合成手指測試，單幀 5/77）。
 
 ---
 
@@ -292,7 +314,6 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 
 - **Pi 供電不足**：`vcgencmd get_throttled` 是 `0x50000`，`journalctl -k` 有多次 `Undervoltage detected`，EXT5V 約 4.87–4.93 V。這是硬體問題（需要 5V 5A 電源或更好的線），可能導致畫面消失或降頻。**看到 fps 掉、畫面異常時，先查這個。**
 - **校正值只適用目前的相機位置**：相機一動就要重做 7.1。
-- **x 方向約 −0.6 px 的殘差還沒處理**：光斑和環中心在 x 上都偏 +1.5 px，所以互相抵消。不同資料來源的結果不一致，所以沒有校正。
 - **單位是相機 px，不是 mm**：畫面上的「UNCALIBRATED PX ONLY」是刻意保留的提示，不要移除。
 - **N100 上的 Hermes watchdog**（`~/.hermes/scripts/pi5_cam_stability_watchdog.py`，每分鐘一次）只做記錄，不會重開 Pi。樣本在 `~/.local/state/hermes/pi5-cam-stability/`。
 

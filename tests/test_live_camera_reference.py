@@ -115,7 +115,7 @@ class TestCurrentViewEvidence(unittest.TestCase):
         legacy = load_config(overrides=LEGACY_FIXED_PROFILE)
         self.assertEqual(legacy["offset_reference_px"], wanted)
         # 2026-12-18 dwell calibration of the ring profile (y only).
-        self.assertEqual([float(v) for v in shipped_json()["offset_reference_px"]], [0.0, -1.8])
+        self.assertEqual([float(v) for v in shipped_json()["offset_reference_px"]], [-0.9, -3.2])
 
     def test_legacy_fixed_intersection_is_the_measured_current_mi_centre(self):
         legacy = load_config(overrides=LEGACY_FIXED_PROFILE)

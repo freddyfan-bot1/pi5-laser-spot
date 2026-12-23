@@ -382,6 +382,7 @@ class TestEndToEnd(unittest.TestCase):
         data["fixed_intersection_px"] = None
         data["reference_mode"] = "generic_arms"
         data["adjustable_crosses"] = True
+        data["cross_detection"]["enabled"] = False   # needs the ring
         with open(generic_config, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
         result = self.smoke(frames, config=generic_config)

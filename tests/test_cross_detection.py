@@ -199,6 +199,11 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_config(overrides={"cross_detection": {"enabled": True}})
 
+    def test_shipped_profile_enables_it(self):
+        shipped = load_config(os.path.join(ROOT, "config", "detector.json"))["cross_detection"]
+        self.assertTrue(shipped["enabled"] and shipped["removable"])
+        self.assertEqual(shipped["confirm_frames"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
