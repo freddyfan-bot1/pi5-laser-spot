@@ -467,6 +467,10 @@ and their operator-facing status reverts to 追蹤中.
 (`installed` / `removed` / `undetermined`), independently of `status`; it is
 `null` when the feature is disabled. See `docs/DETECTOR_TUNING.md` section 4.5.
 
+`knob_guidance` lists the suggested mirror-knob turn, or `[]` when none can be
+trusted. The mapping is the simulator's and is published with
+`mapping_verified: false` until it is checked on real mirrors (section 4.6).
+
 ### Quest 3 大字操作面板
 
 在 Quest Browser 開啟：
@@ -477,7 +481,7 @@ http://<pi-address>:8091/quest/
 
 面板每 200 ms 輪詢同源的 `/api/laser/latest`。操作指令只接受新的
 `seq`；任何 `stale: true`、`valid: false`、`age_ms > 1000` 或網路逾時都會
-立即清除舊方向。操作員模式顯示大字狀態與最多四項調整方向；工程資訊可展開
+立即清除舊方向（包含旋鈕指引與十字狀態）。操作員模式顯示大字狀態與最多四項調整方向；工程資訊可展開
 `seq`、age、confidence、corrected offset 與兩組 cross angle。頁面是唯讀的，
 不提供硬體控制 route，也不改變 JSON contract。
 

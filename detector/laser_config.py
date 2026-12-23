@@ -226,6 +226,28 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # it explicitly; the upper bound is the confidence cap itself.
     "min_alignment_confidence": 0.20,
 
+    # ---- which knob to turn (laser_guidance.py) ----
+    # Clockwise is seen facing the screw head. The mapping is the simulator's; a
+    # real-mirror profile gives no guidance until `verified` is true, which needs
+    # the A/B labels, camera orientation and all four knobs checked on the rig.
+    "knob_guidance": {
+        "enabled": False,
+        "profile": "simulator",
+        "verified": False,
+        "mode": "axis_mapping",
+        "physical_knobs": {
+            "A-X": {"mirror": "A", "position": "upper_right"},
+            "A-Y": {"mirror": "A", "position": "lower_left"},
+            "B-X": {"mirror": "B", "position": "upper_right"},
+            "B-Y": {"mirror": "B", "position": "lower_left"},
+        },
+        "active_mapping": {
+            "x": {"knob": "A-X", "cw_direction": "right", "ccw_direction": "left"},
+            "y": {"knob": "B-Y", "cw_direction": "down", "ccw_direction": "up"},
+        },
+        "single_step_adjustment": True,   # suggest only the axis that is further off
+    },
+
     # ---- removable plus: installed / removed / undetermined (laser_cross.py) ----
     # Lengths are fractions of the ring's outer radius. A config file may give only
     # some of these keys; the others keep the defaults below.
@@ -450,6 +472,41 @@ def _validate_cross(value: Any) -> Dict[str, Any]:
     if not cross["centre_exclusion"] < cross["lit_radius"]:
         raise ValueError("cross_detection.centre_exclusion must be below lit_radius")
     return cross
+
+
+def _validate_guidance(value: Any) -> Dict[str, Any]:
+    """The complete, checked `knob_guidance` block."""
+    defaults = DEFAULT_CONFIG["knob_guidance"]
+    if not isinstance(value, dict):
+        raise ValueError("knob_guidance must be an object")
+    unknown = set(value) - set(defaults)
+    if unknown:
+        raise ValueError(f"knob_guidance has unknown keys: {sorted(unknown)}")
+    guide = copy.deepcopy({**defaults, **value})
+    for key in ("enabled", "verified", "single_step_adjustment"):
+        if not isinstance(guide[key], bool):
+            raise ValueError(f"knob_guidance.{key} must be a boolean")
+    if not isinstance(guide["profile"], str) or not guide["profile"]:
+        raise ValueError("knob_guidance.profile must be a non-empty string")
+    if guide["mode"] != "axis_mapping":
+        raise ValueError("knob_guidance.mode must be axis_mapping")
+    knobs, mapping = guide["physical_knobs"], guide["active_mapping"]
+    if not isinstance(knobs, dict) or not all(
+            isinstance(k, dict) and set(k) == {"mirror", "position"}
+            and k["mirror"] in ("A", "B") and k["position"] in ("upper_right", "lower_left")
+            for k in knobs.values()):
+        raise ValueError("knob_guidance.physical_knobs entries need mirror A/B and position "
+                         "upper_right/lower_left")
+    if not isinstance(mapping, dict) or set(mapping) != {"x", "y"}:
+        raise ValueError("knob_guidance.active_mapping needs exactly x and y")
+    for axis, directions in (("x", {"left", "right"}), ("y", {"up", "down"})):
+        entry = mapping[axis]
+        if not isinstance(entry, dict) or set(entry) != {"knob", "cw_direction", "ccw_direction"} \
+                or entry["knob"] not in knobs \
+                or {entry["cw_direction"], entry["ccw_direction"]} != directions:
+            raise ValueError(f"knob_guidance.active_mapping.{axis} needs a known knob and "
+                             f"opposite directions from {sorted(directions)}")
+    return guide
 
 
 def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -736,6 +793,7 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # Only the ring lock uses the step; legacy modes keep their tolerances.
         raise ValueError("ring_max_step_px must be below offset_tolerance_px in silver_ring mode")
 
+    cfg["knob_guidance"] = _validate_guidance(cfg["knob_guidance"])
     cfg["cross_detection"] = _validate_cross(cfg["cross_detection"])
     if cfg["cross_detection"]["enabled"] and mode != "silver_ring":
         # The separator geometry is scaled from the ring.

@@ -37,6 +37,7 @@ from laser_config import resolve_reference_mode
 from laser_cross import CrossResult
 from laser_diagnose import STATUS_TEXT_ZH, Diagnosis
 from laser_features import FrameFeatures
+from laser_guidance import knob_guidance
 
 CONTRACT_VERSION = 2
 
@@ -71,6 +72,8 @@ CONTRACT_KEYS: Tuple[str, ...] = (
     # Whether the removable plus is installed (laser_cross.py). Independent of
     # `status`; null when cross_detection is disabled.
     "cross_detection",
+    # Suggested knob turns (laser_guidance.py); [] whenever none can be trusted.
+    "knob_guidance",
 )
 
 DIAGNOSTIC_KEYS: Tuple[str, ...] = (
@@ -369,6 +372,8 @@ class LatestStore:
             "calibration_id": None,
             "jpeg_url": f"/api/laser/frame.jpg?seq={self._seq}",
             "cross_detection": cross,
+            "knob_guidance": (knob_guidance(features, diagnosis, self._cfg)
+                              if measured and diagnosis is not None else []),
         }
         # Key order is the published contract order.
         ordered = {key: snap[key] for key in CONTRACT_KEYS}

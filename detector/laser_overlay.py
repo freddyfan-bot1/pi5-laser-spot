@@ -100,6 +100,16 @@ def finding_labels(snapshot: Dict[str, Any], renderer: TextRenderer) -> List[str
     return out
 
 
+def knob_labels(snapshot: Dict[str, Any], renderer: TextRenderer) -> List[str]:
+    """One line per suggested knob turn, saying so while the mapping is unverified."""
+    out: List[str] = []
+    for turn in snapshot.get("knob_guidance") or []:
+        note, note_en = ("", "") if turn["mapping_verified"] else ("（未驗證）", " (UNVERIFIED)")
+        out.append(renderer.label(turn["message"] + note,
+                                  f"TURN {turn['knob']} {turn['rotation']}{note_en}"))
+    return out
+
+
 def diagnostic_line(snapshot: Dict[str, Any]) -> str:
     """ASCII service facts, drawn with the built-in OpenCV font.
 
@@ -326,6 +336,15 @@ def draw_overlay(
                 _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
     cv2.putText(out, reference_target_line(snapshot), (_TEXT_X, y + 76),
                 _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
+
+    # Knob turns at the bottom left, clear of the ring and the measurement text.
+    knobs = knob_labels(snapshot, renderer)
+    y = height - 36 - (detail_size + 6) * len(knobs)
+    if knobs and y > 0:
+        out[y - 6:height - 32, :] = (out[y - 6:height - 32, :] * 0.35).astype(np.uint8)
+    for label in knobs:
+        renderer.draw_text(out, label, (_TEXT_X, y), detail_size, _C_LINE)
+        y += detail_size + 6
 
     # Repeat the banner bottom-right: a cropped screenshot stays unambiguous.
     cv2.putText(out, banner_text(cfg), (max(8, width - 330), height - 10),
