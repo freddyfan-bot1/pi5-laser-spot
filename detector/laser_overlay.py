@@ -1,33 +1,29 @@
 """Annotation layer for the frames republished on /laser.
 
-What is burnt into every frame:
+The published frame carries no burnt-in text at all: no status words, findings,
+knob guidance, diagnostic numbers, RING label or banner. What it does carry:
 
-  * the main status, in Traditional Chinese: 請調整 / 調整中 / 已對準 / 無法判定
-  * one line per finding, naming the part and the direction to correct
-  * the measured geometry: cross intersection, spot, the offset between them,
-    and the fitted arm directions
-  * `raw / ref / corr`: the raw measured offset, the camera-space reference it
-    was measured against, and the correction the findings describe. All three,
-    always, so a screenshot cannot show a corrected number without showing
-    what corrected it.
-  * `aref`: the per-slot camera angle reference the `A=` / `B=` rotations on
-    the frame were corrected against, for the same reason.
-  * a bottom banner naming what kind of number is on the frame:
-    `UNCALIBRATED PX ONLY` with neither reference configured, or
-    `CAMERA-REFERENCE PX ONLY` with either one. Neither claims a millimetre or
-    a physical calibration, because a reference measured off one camera
-    position is not either of those things.
+  * a soft status glow round all four edges: a bright rim a few pixels wide,
+    then a translucent falloff that fades to nothing about 54px in, strongest
+    in the corners. Green when aligned, yellow while adjusting or asked to
+    adjust, red for undetermined or any unknown status, which includes a stale
+    result and a lost source. The centre of the frame is never tinted.
+  * the live geometry of the current result only: the silver-ring ellipse, the
+    measured intersection, the fitted arm directions, the spot (ringed in the
+    status colour) and the offset line between intersection and spot.
 
-What is deliberately *not* here any more: the CENTER reticle, the HIT banner and
-the green-spot marker. Those belonged to the retired green-dot PoC contract.
+What is deliberately *not* drawn: the movement history. `trajectory` stays in
+the `draw_overlay` signature for compatibility and has no effect on pixels.
 
-Chinese text is drawn by a `TextRenderer` the caller owns, so fonts are opened
-once per process and each fixed string is rasterised once. The renderer is a
-required argument precisely so no code path can construct one per frame.
+The text helpers below (`status_label`, `finding_labels`, `knob_labels`, the
+ASCII `*_line` functions and `banner_text`) still produce the same strings for
+callers and tests that use them; `draw_overlay` simply no longer draws them.
+`renderer` and `cfg` are likewise kept as arguments and are not used to draw.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from functools import lru_cache
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -41,39 +37,34 @@ UNCALIBRATED_BANNER = "UNCALIBRATED PX ONLY"
 # position: "reference" is the honest word, "calibrated" would not be.
 CAMERA_REFERENCE_BANNER = "CAMERA-REFERENCE PX ONLY"
 
-_FONT = cv2.FONT_HERSHEY_SIMPLEX
-
-# Status colours, BGR.
-_C_STATUS = {
-    "aligned": (90, 230, 90),
-    "adjusting": (60, 220, 240),
-    "please_adjust": (70, 90, 250),
-    "undetermined": (190, 190, 190),
-}
-_C_SPOT = (80, 255, 80)
+# Geometry colours, BGR.
 _C_INTERSECTION = (230, 220, 120)
 _C_ARM = (180, 140, 255)
 _C_LINE = (0, 220, 255)
-_C_TRAIL = (255, 170, 60)
-_C_TEXT = (240, 240, 240)
-_C_BANNER = (40, 40, 240)
-_C_PANEL = (18, 18, 18)
 # The active silver-ring reference: bright when locked, dim while acquiring.
 _C_RING = (255, 200, 120)
 _C_RING_ACQ = (120, 120, 120)
 
-# Longest trail actually rendered, independent of what the caller passes in.
-_MAX_TRAIL = 64
+# Edge glow colour per status, BGR: green aligned, yellow while there is
+# something to adjust, red for anything that could not be judged (including a
+# stale or lost source, which surfaces as undetermined).
+_C_GLOW_ALIGNED = (60, 235, 60)
+_C_GLOW_ADJUST = (0, 225, 255)
+_C_GLOW_UNKNOWN = (40, 40, 255)
+_C_GLOW = {
+    "aligned": _C_GLOW_ALIGNED,
+    "adjusting": _C_GLOW_ADJUST,
+    "please_adjust": _C_GLOW_ADJUST,
+}
+# Glow shape: a narrow, nearly opaque rim, then a translucent inward falloff
+# that is exactly zero past `_GLOW_RIM_PX + _GLOW_FALLOFF_PX`.
+_GLOW_RIM_PX = 6
+_GLOW_RIM_ALPHA = 0.9
+_GLOW_FALLOFF_PX = 48
+_GLOW_FALLOFF_ALPHA = 0.45
+
 # How far the fitted arm directions are drawn from the intersection.
 _ARM_DRAW_PX = 90
-# Text block layout.
-_TEXT_X = 10
-_STATUS_Y = 8
-_PANEL_W = 360
-# Height reserved below the findings for the five ASCII lines (diagnostic,
-# geometry, offset `raw/ref/corr`, angle `aref`, target reference), drawn 16px
-# apart from y+12.
-_ASCII_BLOCK_H = 92
 
 
 def _fmt(value: Optional[float], digits: int = 1) -> str:
@@ -236,20 +227,6 @@ def geometry_line(snapshot: Dict[str, Any]) -> str:
     )
 
 
-def _clip_points(points: Iterable[Sequence[float]], width: int, height: int) -> List[Tuple[int, int]]:
-    out: List[Tuple[int, int]] = []
-    for pt in points:
-        try:
-            x, y = float(pt[0]), float(pt[1])
-        except (TypeError, IndexError, ValueError):
-            continue
-        if not (np.isfinite(x) and np.isfinite(y)):
-            continue
-        if -width <= x <= 2 * width and -height <= y <= 2 * height:
-            out.append((int(round(x)), int(round(y))))
-    return out
-
-
 def _draw_arms(out: np.ndarray, snapshot: Dict[str, Any], origin: Tuple[int, int]) -> None:
     """Draw each fitted arm direction through the measured intersection."""
     arms = snapshot.get("arms") or {}
@@ -264,6 +241,49 @@ def _draw_arms(out: np.ndarray, snapshot: Dict[str, Any], origin: Tuple[int, int
         cv2.line(out, (cx - dx, cy - dy), (cx + dx, cy + dy), _C_ARM, 1, cv2.LINE_AA)
 
 
+def _edge_profile(length: int, depth: int) -> np.ndarray:
+    """Glow alpha along one axis, by distance to the nearer edge; 0 past `depth`."""
+    dist = np.minimum(np.arange(length), np.arange(length)[::-1]).astype(np.float32)
+    falloff = 1.0 - (dist - _GLOW_RIM_PX) / float(_GLOW_FALLOFF_PX)
+    alpha = _GLOW_FALLOFF_ALPHA * np.clip(falloff, 0.0, 1.0) ** 2
+    alpha[dist < _GLOW_RIM_PX] = _GLOW_RIM_ALPHA
+    alpha[dist >= depth] = 0.0
+    return alpha
+
+
+@lru_cache(maxsize=4)
+def _glow_mask(height: int, width: int) -> Tuple[int, np.ndarray]:
+    """(band depth, HxWx1 alpha) for one frame size, built once per size.
+
+    The two axes combine as 1-(1-a)(1-b), so the corners glow brightest.
+    """
+    depth = min(_GLOW_RIM_PX + _GLOW_FALLOFF_PX, height // 2, width // 2)
+    ay = _edge_profile(height, depth)[:, None]
+    ax = _edge_profile(width, depth)[None, :]
+    alpha = (1.0 - (1.0 - ay) * (1.0 - ax)).astype(np.float32)[:, :, None]
+    alpha.setflags(write=False)
+    return depth, alpha
+
+
+def _draw_glow(out: np.ndarray, colour: Tuple[int, int, int]) -> None:
+    """Blend a status glow into the four edge bands only; the centre is untouched."""
+    height, width = out.shape[:2]
+    depth, alpha = _glow_mask(height, width)
+    if depth <= 0:
+        return
+    tint = np.array(colour, dtype=np.float32)
+    bands = (
+        (slice(0, depth), slice(0, width)),
+        (slice(height - depth, height), slice(0, width)),
+        (slice(depth, height - depth), slice(0, depth)),
+        (slice(depth, height - depth), slice(width - depth, width)),
+    )
+    for rows, cols in bands:
+        region = out[rows, cols].astype(np.float32)
+        region += (tint - region) * alpha[rows, cols]
+        out[rows, cols] = np.clip(np.rint(region), 0, 255).astype(np.uint8)
+
+
 def draw_overlay(
     frame_bgr: np.ndarray,
     snapshot: Dict[str, Any],
@@ -271,16 +291,17 @@ def draw_overlay(
     cfg: Dict[str, Any],
     renderer: TextRenderer,
 ) -> np.ndarray:
-    """Return a new annotated copy of the frame. Never mutates the input."""
-    out = frame_bgr.copy()
-    height, width = out.shape[:2]
-    status = snapshot.get("status") or "undetermined"
-    colour = _C_STATUS.get(status, _C_STATUS["undetermined"])
+    """Return a new copy of the frame with the status glow and live geometry.
 
-    # Bounded trajectory of measured spot positions, oldest -> newest.
-    trail = _clip_points(trajectory or [], width, height)[-_MAX_TRAIL:]
-    for i in range(1, len(trail)):
-        cv2.line(out, trail[i - 1], trail[i], _C_TRAIL, 1, cv2.LINE_AA)
+    Never mutates the input. No text is drawn; `trajectory`, `cfg` and
+    `renderer` are accepted for API compatibility and do not affect pixels.
+    """
+    out = frame_bgr.copy()
+    status = snapshot.get("status") or "undetermined"
+    colour = _C_GLOW.get(status, _C_GLOW_UNKNOWN)
+
+    # Glow first, so the live geometry stays crisp where it reaches an edge.
+    _draw_glow(out, colour)
 
     intersection = snapshot.get("intersection_pixel")
     spot = snapshot.get("spot_pixel")
@@ -294,59 +315,12 @@ def draw_overlay(
         cv2.line(out, (ix - 14, iy), (ix + 14, iy), _C_INTERSECTION, 1, cv2.LINE_AA)
         cv2.line(out, (ix, iy - 14), (ix, iy + 14), _C_INTERSECTION, 1, cv2.LINE_AA)
         cv2.circle(out, (ix, iy), 5, _C_INTERSECTION, 1, cv2.LINE_AA)
-        if (snapshot.get("diagnostics") or {}).get("reference_mode") == "silver_ring":
-            cv2.putText(out, "RING", (ix + 8, iy + 24), _FONT, 0.4, _C_RING, 1, cv2.LINE_AA)
 
     if spot:
         sx, sy = int(round(spot["x"])), int(round(spot["y"]))
-        cv2.circle(out, (sx, sy), 16, _C_SPOT if status == "aligned" else colour, 2, cv2.LINE_AA)
+        cv2.circle(out, (sx, sy), 16, colour, 2, cv2.LINE_AA)
         if intersection:
             # The offset being diagnosed, drawn as it is measured.
             cv2.line(out, (int(round(intersection["x"])), int(round(intersection["y"]))),
                      (sx, sy), _C_LINE, 1, cv2.LINE_AA)
-
-    # Readable panel behind the text so it survives a bright camera frame.
-    labels = finding_labels(snapshot, renderer)
-    main_size = int(cfg["overlay_font_size_main"])
-    detail_size = int(cfg["overlay_font_size_detail"])
-    panel_h = _STATUS_Y + main_size + 8 + (detail_size + 6) * len(labels) + _ASCII_BLOCK_H
-    panel_h = min(panel_h, height)
-    panel = out[0:panel_h, 0:min(_PANEL_W, width)]
-    if panel.size:
-        out[0:panel_h, 0:min(_PANEL_W, width)] = cv2.addWeighted(
-            panel, 0.35, np.full_like(panel, _C_PANEL, dtype=np.uint8), 0.65, 0
-        )
-
-    # Main status, then one line per finding: both from cached sprites.
-    renderer.draw_text(out, status_label(snapshot, renderer), (_TEXT_X, _STATUS_Y),
-                       main_size, colour)
-    y = _STATUS_Y + main_size + 8
-    for label in labels:
-        renderer.draw_text(out, label, (_TEXT_X, y), detail_size, _C_TEXT)
-        y += detail_size + 6
-
-    # ASCII service/measurement lines need no font file.
-    cv2.putText(out, diagnostic_line(snapshot), (_TEXT_X, y + 12),
-                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
-    cv2.putText(out, geometry_line(snapshot), (_TEXT_X, y + 28),
-                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
-    cv2.putText(out, reference_line(snapshot), (_TEXT_X, y + 44),
-                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
-    cv2.putText(out, angle_reference_line(snapshot), (_TEXT_X, y + 60),
-                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
-    cv2.putText(out, reference_target_line(snapshot), (_TEXT_X, y + 76),
-                _FONT, 0.38, _C_TEXT, 1, cv2.LINE_AA)
-
-    # Knob turns at the bottom left, clear of the ring and the measurement text.
-    knobs = knob_labels(snapshot, renderer)
-    y = height - 36 - (detail_size + 6) * len(knobs)
-    if knobs and y > 0:
-        out[y - 6:height - 32, :] = (out[y - 6:height - 32, :] * 0.35).astype(np.uint8)
-    for label in knobs:
-        renderer.draw_text(out, label, (_TEXT_X, y), detail_size, _C_LINE)
-        y += detail_size + 6
-
-    # Repeat the banner bottom-right: a cropped screenshot stays unambiguous.
-    cv2.putText(out, banner_text(cfg), (max(8, width - 330), height - 10),
-                _FONT, 0.55, _C_BANNER, 2, cv2.LINE_AA)
     return out

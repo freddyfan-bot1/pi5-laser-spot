@@ -1,14 +1,22 @@
 """RED-first tests for the annotated /laser overlay.
 
-Migrated from the green-spot overlay. What is deliberately gone: the CENTER
-reticle, the HIT banner and the green-spot marker contract. What replaces it:
-the four-factor diagnosis burnt into the frame in Traditional Chinese, with the
-main status always present.
+The visual contract: no burnt-in text of any kind (status, findings, knob
+guidance, diagnostics, RING label, banner) and no movement-history trail. The
+status is shown only as a soft edge glow, green when aligned, yellow while
+adjusting or asked to adjust, red for undetermined, stale, lost or unknown.
+The glow is a bright narrow rim with a translucent inward falloff, and the
+centre of the frame is untouched. Only the current result's geometry (ring,
+intersection, arms, spot, offset line) is drawn.
+
+The text helpers (`status_label`, `finding_labels`, `diagnostic_line`) still
+produce their strings for other consumers; `TestOverlayText` covers those
+strings, not pixels.
 
 Retained from the old suite because they still apply: the overlay never mutates
 its input, survives an oversized or out-of-frame trajectory, and annotates even
 when nothing could be measured.
 """
+import copy
 import os
 import sys
 import unittest
@@ -35,6 +43,8 @@ W, H = 640, 360
 CENTER = (320.0, 180.0)
 HAVE_CJK = any(os.path.isfile(p) for p in FONT_CANDIDATES)
 MISSING_FONT = "/nonexistent/no-such-font.ttf"
+# Past this distance from every edge the status glow must have faded to nothing.
+GLOW_CLEAR_PX = 64
 
 
 class FakeClock:
@@ -187,32 +197,15 @@ class TestOverlayPixels(unittest.TestCase):
         self.assertTrue(diff[iy - 12:iy + 13, ix - 12:ix + 13].any(), "no intersection marker")
         self.assertTrue(diff[sy - 20:sy + 21, sx - 20:sx + 21].any(), "no spot marker")
 
-    def test_chinese_text_region_changes_pixels(self):
+    def test_drawing_rasterises_no_text_at_all(self):
         snap, traj = snap_for(
-            ir_synth.render_screen(center=CENTER, spot_offset=(30.0, 0.0)), self.cfg)
-        out = draw_overlay(self.frame, snap, traj, self.cfg, self.renderer)
-        # The status band is at the top-left of the frame by contract.
-        band = np.any(out[:120, :360] != self.frame[:120, :360], axis=2)
-        self.assertGreater(int(band.sum()), 300, "no Chinese text was burnt into the frame")
-
-    def test_different_statuses_produce_different_text_pixels(self):
-        aligned_snap, traj_a = snap_for(ir_synth.render_screen(center=CENTER), self.cfg)
-        bad_snap, traj_b = snap_for(
-            ir_synth.render_screen(center=CENTER, spot_offset=(30.0, 0.0)), self.cfg)
-        a = draw_overlay(self.frame, aligned_snap, traj_a, self.cfg, self.renderer)
-        b = draw_overlay(self.frame, bad_snap, traj_b, self.cfg, self.renderer)
-        self.assertFalse(np.array_equal(a[:120, :360], b[:120, :360]))
-
-    def test_same_status_reuses_the_cached_sprite(self):
-        snap, traj = snap_for(ir_synth.render_screen(center=CENTER), self.cfg)
-        draw_overlay(self.frame, snap, traj, self.cfg, self.renderer)
-        misses = self.renderer.cache_misses
-        hits = self.renderer.cache_hits
+            ir_synth.render_screen(center=CENTER, spot_offset=(30.0, 24.0)), self.cfg)
+        self.assertTrue(snap["findings"], "findings exist but must not be drawn")
+        misses, hits = self.renderer.cache_misses, self.renderer.cache_hits
         for _ in range(12):
             draw_overlay(self.frame, snap, traj, self.cfg, self.renderer)
-        self.assertEqual(self.renderer.cache_misses, misses,
-                         "an unchanged status must not be re-rasterised")
-        self.assertGreater(self.renderer.cache_hits, hits)
+        self.assertEqual((self.renderer.cache_misses, self.renderer.cache_hits), (misses, hits),
+                         "the overlay must not render any text sprite")
 
     def test_font_is_never_loaded_during_overlay_drawing(self):
         snap, traj = snap_for(ir_synth.render_screen(center=CENTER), self.cfg)
@@ -236,34 +229,185 @@ class TestOverlayPixels(unittest.TestCase):
         self.assertTrue(np.any(out != black))
         self.assertEqual(status_label(snap, self.renderer), "追蹤中")
 
-    def test_trajectory_is_drawn_and_bounded(self):
-        snap, traj = snap_for(self.frame, self.cfg, points=30)
-        self.assertLessEqual(len(traj), self.cfg["trajectory_len"])
-        with_trail = draw_overlay(self.frame, snap, traj, self.cfg, self.renderer)
-        without = draw_overlay(self.frame, snap, [], self.cfg, self.renderer)
-        self.assertGreater(
-            int(np.count_nonzero(np.any(with_trail != self.frame, axis=2))),
-            int(np.count_nonzero(np.any(without != self.frame, axis=2))),
-            "trajectory must add pixels",
-        )
-
-    def test_overlay_survives_an_oversized_trajectory_and_out_of_frame_points(self):
-        snap, _ = snap_for(self.frame, self.cfg)
-        wild = [(float(i * 37 % 4000) - 1000.0, float(i * 53 % 3000) - 900.0) for i in range(500)]
-        out = draw_overlay(self.frame, snap, wild, self.cfg, self.renderer)
-        self.assertEqual(out.shape, self.frame.shape)
-
     def test_overlay_handles_a_pre_first_frame_snapshot(self):
         store = LatestStore(self.cfg, clock=FakeClock())
         out = draw_overlay(self.frame, store.snapshot(), [], self.cfg, self.renderer)
         self.assertEqual(out.shape, self.frame.shape)
         self.assertTrue(np.any(out != self.frame))
 
-    def test_uncalibrated_banner_is_burnt_in(self):
-        snap, traj = snap_for(self.frame, self.cfg)
-        out = draw_overlay(self.frame, snap, traj, self.cfg, self.renderer)
-        # bottom strip carries the repeated banner
-        self.assertTrue(np.any(out[-24:, :] != self.frame[-24:, :]))
+
+def _font_free_cfg():
+    """A configuration whose renderer needs no font file, so these run anywhere."""
+    return cfg(overlay_font_path=MISSING_FONT, overlay_font_required=False)
+
+
+def _dominant(pixel):
+    """Name the colour of one BGR pixel: green, yellow or red."""
+    b, g, r = (int(v) for v in pixel)
+    if g > 150 and r < 100 and b < 100:
+        return "green"
+    if g > 150 and r > 150 and b < 100:
+        return "yellow"
+    if r > 150 and g < 100 and b < 100:
+        return "red"
+    return f"other{(b, g, r)}"
+
+
+class TestOverlayVisualContract(unittest.TestCase):
+    """The text-free /laser frame: a status glow round the edge, live geometry only."""
+
+    def setUp(self):
+        self.cfg = _font_free_cfg()
+        self.renderer = TextRenderer(self.cfg)
+        self.black = np.zeros((H, W, 3), dtype=np.uint8)
+
+    def edge_colours(self, snap):
+        out = draw_overlay(self.black, snap, [], self.cfg, self.renderer)
+        # Mid-edge rim pixels on all four sides, clear of any centred geometry.
+        return {_dominant(out[1, W // 2]), _dominant(out[H - 2, W // 2]),
+                _dominant(out[H // 2, 1]), _dominant(out[H // 2, W - 2])}
+
+    def test_status_maps_to_a_green_yellow_or_red_edge_glow(self):
+        cases = {
+            "aligned": (ir_synth.render_screen(center=CENTER), 9, "green"),
+            "adjusting": (ir_synth.render_screen(center=CENTER), 0, "yellow"),
+            "please_adjust": (ir_synth.render_screen(center=CENTER, spot_offset=(30.0, 0.0)),
+                              9, "yellow"),
+            "undetermined": (ir_synth.flat_frame(120), 9, "red"),
+        }
+        for status, (frame, streak, colour) in cases.items():
+            snap, _ = snap_for(frame, self.cfg, streak=streak)
+            self.assertEqual(snap["status"], status)
+            self.assertEqual(self.edge_colours(snap), {colour}, status)
+
+    def test_stale_and_source_lost_results_glow_red(self):
+        clock = FakeClock()
+        store = LatestStore(self.cfg, clock=clock)
+        features = measure_features(ir_synth.render_screen(center=CENTER), self.cfg)
+        store.publish(features, diagnose(features, self.cfg, stable_streak=9), W, H, clock(), b"x")
+        self.assertEqual(self.edge_colours(store.snapshot()), {"green"}, "fresh result")
+        clock.advance(float(self.cfg["stale_ms"]) / 1000.0 + 1.0)
+        stale = store.snapshot()
+        self.assertTrue(stale["stale"])
+        self.assertEqual(self.edge_colours(stale), {"red"}, "stale result")
+        lost, _ = snap_for(None, self.cfg)
+        self.assertEqual(lost["diagnostics"]["reason"], "source_lost")
+        self.assertEqual(self.edge_colours(lost), {"red"}, "source lost")
+        before_first = LatestStore(self.cfg, clock=FakeClock()).snapshot()
+        self.assertEqual(self.edge_colours(before_first), {"red"}, "no result yet")
+        self.assertEqual(self.edge_colours({"status": "something_new"}), {"red"}, "unknown")
+
+    def no_geometry_snapshots(self):
+        flat, _ = snap_for(ir_synth.flat_frame(120), self.cfg)
+        lost, _ = snap_for(None, self.cfg)
+        first = LatestStore(self.cfg, clock=FakeClock()).snapshot()
+        for snap in (flat, lost, first):
+            self.assertIsNone(snap["spot_pixel"])
+            self.assertIsNone(snap["intersection_pixel"])
+        return {"flat": flat, "source_lost": lost, "before_first": first}
+
+    def test_without_geometry_the_centre_is_left_exactly_as_captured(self):
+        textured = np.random.default_rng(7).integers(0, 256, (H, W, 3), dtype=np.uint8)
+        for name, snap in self.no_geometry_snapshots().items():
+            out = draw_overlay(textured, snap, [], self.cfg, self.renderer)
+            inner = (slice(GLOW_CLEAR_PX, H - GLOW_CLEAR_PX), slice(GLOW_CLEAR_PX, W - GLOW_CLEAR_PX))
+            self.assertTrue(np.array_equal(out[inner], textured[inner]),
+                            f"{name}: text, panel or banner pixels inside the frame")
+
+    def test_without_geometry_the_edge_bands_carry_only_the_glow(self):
+        """On a uniform frame the glow is uniform along each edge: no text, no banner."""
+        grey = np.full((H, W, 3), 90, dtype=np.uint8)
+        c = GLOW_CLEAR_PX
+        for name, snap in self.no_geometry_snapshots().items():
+            out = draw_overlay(grey, snap, [], self.cfg, self.renderer).astype(int)
+            for band in (out[:c, c:W - c], out[H - c:, c:W - c]):
+                self.assertTrue(np.array_equal(band, np.broadcast_to(band[:, :1], band.shape)),
+                                f"{name}: something other than glow along a horizontal edge")
+            for band in (out[c:H - c, :c], out[c:H - c, W - c:]):
+                self.assertTrue(np.array_equal(band, np.broadcast_to(band[:1], band.shape)),
+                                f"{name}: something other than glow along a vertical edge")
+            # Mirror symmetry: the glow is the same on opposite edges.
+            self.assertTrue(np.array_equal(out, out[::-1]), name)
+            self.assertTrue(np.array_equal(out, out[:, ::-1]), name)
+
+    def test_text_only_fields_never_reach_the_pixels(self):
+        """Labels, findings, knob turns, service numbers and banners are not drawn."""
+        frame = ir_synth.render_screen(center=CENTER, spot_offset=(30.0, 24.0))
+        snap, _ = snap_for(frame, self.cfg)
+        self.assertIsNotNone(snap["intersection_pixel"])
+        self.assertIsNotNone(snap["spot_pixel"])
+        quiet = copy.deepcopy(snap)
+        quiet["findings"] = []
+        quiet["knob_guidance"] = []
+        quiet["cross_detection"] = None
+        quiet["diagnostics"]["reference_mode"] = "fixed_intersection"
+        loud = copy.deepcopy(snap)
+        loud["seq"], loud["age_ms"], loud["source"] = 98765, 4321, "something-else"
+        loud["knob_guidance"] = [{"knob": "A-TR", "rotation": "CCW", "mapping_verified": False,
+                                  "message": "請逆時針微調偏轉鏡 A 右上方旋鈕"}]
+        loud["cross_detection"] = {"message": "請移除校正十字", "message_en": "REMOVE THE PLUS"}
+        loud["diagnostics"]["reference_mode"] = "silver_ring"   # used to add a RING label
+        loud["diagnostics"]["reason"] = "a-very-long-reason-string"
+        banner_cfg = _font_free_cfg()
+        banner_cfg["offset_reference_px"] = [12.0, -7.0]   # used to switch the banner text
+        expected = draw_overlay(frame, quiet, [], self.cfg, self.renderer)
+        actual = draw_overlay(frame, loud, [], banner_cfg, self.renderer)
+        self.assertTrue(np.array_equal(expected, actual), "a text-only field changed the frame")
+
+    def test_glow_is_a_bright_rim_with_a_translucent_inward_falloff(self):
+        size = 640
+        snap = {"status": "aligned"}
+        dark = draw_overlay(np.zeros((size, size, 3), np.uint8), snap, [], self.cfg,
+                            self.renderer).astype(int)
+        light = draw_overlay(np.full((size, size, 3), 255, np.uint8), snap, [], self.cfg,
+                             self.renderer).astype(int)
+        mid = size // 2
+        strength = dark[:GLOW_CLEAR_PX + 1, mid, 1]   # green channel, top edge inwards
+        self.assertTrue((strength[:4] >= 200).all(), f"rim not bright: {strength[:8]}")
+        self.assertTrue((np.diff(strength) <= 0).all(), "glow must fade inwards")
+        self.assertGreater(strength[30], 0, "the falloff must reach at least 30px in")
+        self.assertEqual(int(strength[GLOW_CLEAR_PX]), 0, "glow must be gone by 64px")
+        # Corners are the strongest point at a given depth.
+        self.assertGreater(dark[20, 20, 1], dark[20, mid, 1])
+        # Translucent inside the rim: the frame underneath still shows through.
+        for depth in (8, 20, 40):
+            self.assertGreaterEqual(int(light[depth, mid, 0] - dark[depth, mid, 0]), 100, depth)
+
+    def test_spot_marker_follows_the_same_status_colours(self):
+        """Red means undetermined only: a measured spot is never ringed in red."""
+        cases = (
+            (ir_synth.render_screen(center=CENTER), 9, "aligned", "green"),
+            (ir_synth.render_screen(center=CENTER), 0, "adjusting", "yellow"),
+            (ir_synth.render_screen(center=CENTER, spot_offset=(60.0, 40.0)), 9,
+             "please_adjust", "yellow"),
+        )
+        for frame, streak, status, colour in cases:
+            snap, _ = snap_for(frame, self.cfg, streak=streak)
+            self.assertEqual(snap["status"], status)
+            out = draw_overlay(self.black, snap, [], self.cfg, self.renderer)
+            sx, sy = int(round(snap["spot_pixel"]["x"])), int(round(snap["spot_pixel"]["y"]))
+            # The marker's right-hand side, away from the intersection and arms.
+            arc = [_dominant(out[sy + dy, sx + 16]) for dy in (-1, 0, 1)]
+            self.assertIn(colour, arc, f"{status}: {arc}")
+            self.assertNotIn("red", arc, status)
+
+    def test_trajectory_has_no_pixel_effect(self):
+        frame = ir_synth.render_screen(center=CENTER)
+        snap, traj = snap_for(frame, self.cfg, points=30)
+        self.assertGreater(len(traj), 1, "the trail must exist for this to prove anything")
+        self.assertLessEqual(len(traj), self.cfg["trajectory_len"])
+        with_trail = draw_overlay(frame, snap, traj, self.cfg, self.renderer)
+        without = draw_overlay(frame, snap, [], self.cfg, self.renderer)
+        self.assertTrue(np.array_equal(with_trail, without), "the history trail must not be drawn")
+
+    def test_an_oversized_out_of_frame_trajectory_is_harmless(self):
+        frame = ir_synth.render_screen(center=CENTER)
+        snap, _ = snap_for(frame, self.cfg)
+        wild = [(float(i * 37 % 4000) - 1000.0, float(i * 53 % 3000) - 900.0) for i in range(500)]
+        wild += [(float("nan"), 1.0), ("x", None), (), None]
+        out = draw_overlay(frame, snap, wild, self.cfg, self.renderer)
+        self.assertEqual(out.shape, frame.shape)
+        self.assertTrue(np.array_equal(out, draw_overlay(frame, snap, [], self.cfg, self.renderer)))
 
 
 class TestEnglishFallback(unittest.TestCase):
