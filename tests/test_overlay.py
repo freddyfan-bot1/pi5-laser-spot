@@ -373,6 +373,54 @@ class TestOverlayVisualContract(unittest.TestCase):
         for depth in (8, 20, 40):
             self.assertGreaterEqual(int(light[depth, mid, 0] - dark[depth, mid, 0]), 100, depth)
 
+    def test_glow_follows_the_letterboxed_image_not_the_black_bars(self):
+        """/laser is 640x640 with a 640x360 image at rows 140:500 and exact-zero bars."""
+        size, top, bottom = 640, 140, 500
+        content = np.random.default_rng(11).integers(1, 256, (bottom - top, size, 3),
+                                                     dtype=np.uint8)
+        content[10] = 0   # internal dark row: content, not letterbox
+        frame = np.zeros((size, size, 3), dtype=np.uint8)
+        frame[top:bottom] = content
+        statuses = {"aligned": "green", "adjusting": "yellow",
+                    "please_adjust": "yellow", "undetermined": "red"}
+        for status, colour in statuses.items():
+            snap = {"status": status}
+            out = draw_overlay(frame, snap, [], self.cfg, self.renderer)
+            self.assertTrue((out[:top] == 0).all(), f"{status}: top letterbox bar was coloured")
+            self.assertTrue((out[bottom:] == 0).all(), f"{status}: bottom letterbox bar was coloured")
+            # Exactly the glow the bare 640x360 image gets: it starts at the image edge.
+            self.assertTrue(np.array_equal(
+                out[top:bottom], draw_overlay(content, snap, [], self.cfg, self.renderer)), status)
+            mid_row = (top + bottom) // 2
+            rims = {_dominant(out[top, size // 2]), _dominant(out[bottom - 1, size // 2]),
+                    _dominant(out[mid_row, 0]), _dominant(out[mid_row, size - 1])}
+            self.assertEqual(rims, {colour}, status)
+            self.assertTrue(np.any(out[top + 10] != frame[top + 10]),
+                            f"{status}: an internal dark row was treated as letterbox")
+            c = GLOW_CLEAR_PX
+            self.assertTrue(np.array_equal(out[top + c:bottom - c, c:size - c],
+                                           frame[top + c:bottom - c, c:size - c]), status)
+
+    def test_glow_follows_a_pillarboxed_image_not_the_side_bars(self):
+        left, right = 80, 560
+        content = np.random.default_rng(12).integers(1, 256, (H, right - left, 3), dtype=np.uint8)
+        frame = np.zeros((H, W, 3), dtype=np.uint8)
+        frame[:, left:right] = content
+        snap = {"status": "aligned"}
+        out = draw_overlay(frame, snap, [], self.cfg, self.renderer)
+        self.assertTrue((out[:, :left] == 0).all(), "left pillarbox bar was coloured")
+        self.assertTrue((out[:, right:] == 0).all(), "right pillarbox bar was coloured")
+        self.assertTrue(np.array_equal(
+            out[:, left:right], draw_overlay(content, snap, [], self.cfg, self.renderer)))
+        self.assertEqual(_dominant(out[H // 2, left]), "green")
+
+    def test_an_all_black_frame_still_glows_round_the_whole_frame(self):
+        """A lost source is all zero: it must still show the red glow, not nothing."""
+        out = draw_overlay(np.zeros((640, 640, 3), np.uint8), {"status": "undetermined"}, [],
+                           self.cfg, self.renderer)
+        self.assertEqual({_dominant(out[1, 320]), _dominant(out[638, 320]),
+                          _dominant(out[320, 1]), _dominant(out[320, 638])}, {"red"})
+
     def test_spot_marker_follows_the_same_status_colours(self):
         """Red means undetermined only: a measured spot is never ringed in red."""
         cases = (

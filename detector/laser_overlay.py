@@ -7,7 +7,9 @@ knob guidance, diagnostic numbers, RING label or banner. What it does carry:
     then a translucent falloff that fades to nothing about 54px in, strongest
     in the corners. Green when aligned, yellow while adjusting or asked to
     adjust, red for undetermined or any unknown status, which includes a stale
-    result and a lost source. The centre of the frame is never tinted.
+    result and a lost source. The centre of the frame is never tinted. The
+    glow follows the image-content bounds: exact-zero letterbox/pillarbox bars
+    round the image are left untouched (an all-zero frame glows in full).
   * the live geometry of the current result only: the silver-ring ellipse, the
     measured intersection, the fitted arm directions, the spot (ringed in the
     status colour) and the offset line between intersection and spot.
@@ -284,6 +286,29 @@ def _draw_glow(out: np.ndarray, colour: Tuple[int, int, int]) -> None:
         out[rows, cols] = np.clip(np.rint(region), 0, 255).astype(np.uint8)
 
 
+def _content_bounds(frame: np.ndarray) -> Tuple[int, int, int, int]:
+    """(top, bottom, left, right) of the image inside any exact-zero letterbox.
+
+    Only contiguous all-zero outer rows/columns (the bars `prepare_processing_frame`
+    adds) are trimmed; dark rows inside the image stop the scan. An all-zero
+    frame (lost source) keeps the full frame so its glow still shows.
+    """
+    height, width = frame.shape[:2]
+    top, bottom = 0, height
+    while top < bottom and not frame[top].any():
+        top += 1
+    if top == bottom:
+        return 0, height, 0, width
+    while not frame[bottom - 1].any():
+        bottom -= 1
+    left, right = 0, width
+    while not frame[top:bottom, left].any():
+        left += 1
+    while not frame[top:bottom, right - 1].any():
+        right -= 1
+    return top, bottom, left, right
+
+
 def draw_overlay(
     frame_bgr: np.ndarray,
     snapshot: Dict[str, Any],
@@ -301,7 +326,9 @@ def draw_overlay(
     colour = _C_GLOW.get(status, _C_GLOW_UNKNOWN)
 
     # Glow first, so the live geometry stays crisp where it reaches an edge.
-    _draw_glow(out, colour)
+    # It follows the image content only, so letterbox/pillarbox bars stay black.
+    top, bottom, left, right = _content_bounds(frame_bgr)
+    _draw_glow(out[top:bottom, left:right], colour)
 
     intersection = snapshot.get("intersection_pixel")
     spot = snapshot.get("spot_pixel")
