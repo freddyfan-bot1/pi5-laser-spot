@@ -55,6 +55,19 @@ test('a trusted turn lights its knob, with direction and the unverified note', (
   assert.doesNotMatch($('knob-note').textContent, /尚未/);
 });
 
+test('knobs the diagram does not draw are given as text only', () => {
+  const { $, apply } = panel();
+  apply(adjust());
+  assert.equal($('knob-diagram').hidden, false);
+  const message = '請順時針微調偏轉鏡 A 靠近使用者的旋鈕（A1）';
+  apply(adjust({ seq: 2, knob_guidance: [{ ...turn, knob: 'A1', position: 'near', rotation: 'CW',
+    mapping_profile: 'mockup', mapping_verified: true, message }] }));
+  assert.equal($('knobs').hidden, false);
+  assert.equal($('knob-diagram').hidden, true);
+  assert.equal($('knob-text').textContent, message);
+  assert.equal($('knob-A-upper_right').className, '');
+});
+
 test('aligned and a missing plus are shown as two separate states', () => {
   const { $, apply } = panel();
   apply(adjust({ status: 'aligned', findings: [], knob_guidance: [] }));

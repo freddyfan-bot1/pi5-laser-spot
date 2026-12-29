@@ -41,14 +41,14 @@ button,a{font:inherit}.shell{width:min(1480px,100%);margin:auto;display:grid;gap
         <div id="cross" class="cross undetermined" hidden></div>
         <div id="instructions" class="instructions"><div class="hint">正在等待最新辨識資料…</div></div>
         <div id="knobs" class="knobs" hidden>
-          <svg viewBox="0 0 112 150" aria-hidden="true">
+          <div id="knob-diagram"><svg viewBox="0 0 112 150" aria-hidden="true">
             <rect x="8" y="4" width="96" height="66" rx="8"/><text x="56" y="37">A</text>
             <g id="knob-A-upper_right"><circle cx="86" cy="22" r="15"/><text x="86" y="22"></text></g>
             <g id="knob-A-lower_left"><circle cx="26" cy="52" r="15"/><text x="26" y="52"></text></g>
             <rect x="8" y="80" width="96" height="66" rx="8"/><text x="56" y="113">B</text>
             <g id="knob-B-upper_right"><circle cx="86" cy="98" r="15"/><text x="86" y="98"></text></g>
             <g id="knob-B-lower_left"><circle cx="26" cy="128" r="15"/><text x="26" y="128"></text></g>
-          </svg>
+          </svg></div>
           <div><strong id="knob-text"></strong><small id="knob-note"></small></div>
         </div>
       </article>
@@ -78,7 +78,7 @@ function videoUrl(path=state.videoPath){return `${location.protocol}//${location
 function setVideo(path){state.videoPath=path;const url=videoUrl(path);$('live-video').src=url;$('open-video').href=url;$('video-path').textContent=`/${path} · ${path==='laser'?'辨識疊圖':'原始相機'}`;$('video-label').textContent=`WEBRTC · /${path}`;$('show-laser').classList.toggle('active',path==='laser');$('show-cam').classList.toggle('active',path==='cam')}
 function setConnection(text,color){$('connection').textContent=text;$('dot').style.background=color;$('dot').style.color=color}
 const knobIds=['A-upper_right','A-lower_left','B-upper_right','B-lower_left'];
-function setKnobs(turns){const list=Array.isArray(turns)?turns:[];$('knobs').hidden=!list.length;$('knob-text').textContent=list.map(t=>t.message).join('；');$('knob-note').textContent=list.length?`正對螺絲頭看，一次微調一點${list.every(t=>t.mapping_verified===true)?'':' · 模擬對應，尚未在實體鏡驗證'}`:'';for(const id of knobIds){const turn=list.find(t=>`${t.mirror}-${t.position}`===id);const el=$('knob-'+id);el.setAttribute('class',turn?'on':'');el.querySelector('text').textContent=turn?(turn.rotation==='CW'?'↻':'↺'):''}}
+function setKnobs(turns){const list=Array.isArray(turns)?turns:[];$('knobs').hidden=!list.length;$('knob-diagram').hidden=!list.every(t=>knobIds.includes(`${t.mirror}-${t.position}`));$('knob-text').textContent=list.map(t=>t.message).join('；');$('knob-note').textContent=list.length?`正對螺絲頭看，一次微調一點${list.every(t=>t.mapping_verified===true)?'':' · 模擬對應，尚未在實體鏡驗證'}`:'';for(const id of knobIds){const turn=list.find(t=>`${t.mirror}-${t.position}`===id);const el=$('knob-'+id);el.setAttribute('class',turn?'on':'');el.querySelector('text').textContent=turn?(turn.rotation==='CW'?'↻':'↺'):''}}
 function setCross(cross){const el=$('cross');el.hidden=!cross;const status=cross&&['installed','removed'].includes(cross.status)?cross.status:'undetermined';el.className='cross '+status;el.textContent=cross?(cross.message||''):''}
 function setMain(title,tone,eyebrow,rows,hint){setKnobs(null);setCross(null);$('status').textContent=title;$('status').className='status '+tone;$('eyebrow').textContent=eyebrow;const host=$('instructions');host.replaceChildren();if(rows&&rows.length){rows.slice(0,4).forEach(row=>{const el=document.createElement('div');el.className='instruction';const label=document.createElement('strong');label.textContent=row.label;const amount=document.createElement('span');amount.textContent=row.amount;el.append(label,amount);host.append(el)})}else{const el=document.createElement('div');el.className='hint';el.textContent=hint||'';host.append(el)}}
 function clearInstruction(title='追蹤中',tone='gray',reason='等待完整且可信的新量測'){setMain(title,tone,'FAIL-CLOSED · NO STALE COMMAND',[],reason)}

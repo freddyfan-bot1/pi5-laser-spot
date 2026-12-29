@@ -17,7 +17,8 @@ from typing import Any, Dict, List
 from laser_diagnose import Diagnosis
 from laser_features import FrameFeatures
 
-POSITION_TEXT_ZH = {"upper_right": "右上方", "lower_left": "左下方"}
+POSITION_TEXT_ZH = {"upper_right": "右上方旋鈕", "lower_left": "左下方旋鈕",
+                    "near": "靠近使用者的旋鈕（{knob}）", "far": "遠離使用者的旋鈕（{knob}）"}
 ROTATION_TEXT_ZH = {"CW": "順時針", "CCW": "逆時針"}
 
 
@@ -53,6 +54,6 @@ def knob_guidance(features: FrameFeatures, diagnosis: Diagnosis,
             "mapping_profile": guide["profile"],
             "mapping_verified": guide["verified"],
             "message": f"請{ROTATION_TEXT_ZH[rotation]}微調偏轉鏡 {knob['mirror']} "
-                       f"{POSITION_TEXT_ZH[knob['position']]}旋鈕",
+                       f"{POSITION_TEXT_ZH[knob['position']].format(knob=mapping['knob'])}",
         })
     return out

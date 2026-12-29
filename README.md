@@ -469,7 +469,8 @@ and their operator-facing status reverts to 追蹤中.
 
 `knob_guidance` lists the suggested mirror-knob turn, or `[]` when none can be
 trusted. The mapping is the simulator's and is published with
-`mapping_verified: false` until it is checked on real mirrors (section 4.6).
+`mapping_verified: false`. The `mockup` profile holds the screw directions
+measured on the mockup, which are the reverse of the simulator's (section 4.6).
 
 ### Quest 3 大字操作面板
 

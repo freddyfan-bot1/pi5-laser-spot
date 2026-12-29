@@ -227,9 +227,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "min_alignment_confidence": 0.20,
 
     # ---- which knob to turn (laser_guidance.py) ----
-    # Clockwise is seen facing the screw head. The mapping is the simulator's; a
-    # real-mirror profile gives no guidance until `verified` is true, which needs
-    # the A/B labels, camera orientation and all four knobs checked on the rig.
+    # Clockwise is seen facing the screw head. `profile` picks the knobs and the
+    # mapping: the simulator's below, or one of GUIDANCE_PROFILES. A real-mirror
+    # profile gives no guidance until `verified` is true, which needs the A/B
+    # labels, camera orientation and all four knobs checked on the rig.
     "knob_guidance": {
         "enabled": False,
         "profile": "simulator",
@@ -399,6 +400,30 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "log_every": 150,
 }
 
+# Knobs and mapping of the profiles other than the simulator's. Selecting one by
+# name is enough; explicit `physical_knobs` / `active_mapping` still win, but a
+# mapping left over from another profile is refused (its knob names are unknown).
+GUIDANCE_PROFILES: Dict[str, Dict[str, Any]] = {
+    # Measured on the mockup 2026-12-29, directions as seen in the /cam image:
+    # A1, B1 CW = left; A2, B2 CW = up; about 4 px on the other axis. Knob 1 is
+    # the one near the user. Both signs are the reverse of the simulator's.
+    # Only holds while the camera is mounted the same way round.
+    "mockup": {
+        "physical_knobs": {
+            "A1": {"mirror": "A", "position": "near"},
+            "A2": {"mirror": "A", "position": "far"},
+            "B1": {"mirror": "B", "position": "near"},
+            "B2": {"mirror": "B", "position": "far"},
+        },
+        "active_mapping": {
+            "x": {"knob": "A1", "cw_direction": "left", "ccw_direction": "right"},
+            "y": {"knob": "B2", "cw_direction": "up", "ccw_direction": "down"},
+        },
+    },
+}
+
+_KNOB_POSITIONS = ("upper_right", "lower_left", "near", "far")
+
 _INT_KEYS = (
     "api_port", "morph_open_px", "morph_close_px", "min_dynamic_range",
     "underexposed_bright_max", "overexposed_background_min",
@@ -482,21 +507,22 @@ def _validate_guidance(value: Any) -> Dict[str, Any]:
     unknown = set(value) - set(defaults)
     if unknown:
         raise ValueError(f"knob_guidance has unknown keys: {sorted(unknown)}")
-    guide = copy.deepcopy({**defaults, **value})
+    profile = value.get("profile", defaults["profile"])
+    if not isinstance(profile, str) or not profile:
+        raise ValueError("knob_guidance.profile must be a non-empty string")
+    guide = copy.deepcopy({**defaults, **GUIDANCE_PROFILES.get(profile, {}), **value})
     for key in ("enabled", "verified", "single_step_adjustment"):
         if not isinstance(guide[key], bool):
             raise ValueError(f"knob_guidance.{key} must be a boolean")
-    if not isinstance(guide["profile"], str) or not guide["profile"]:
-        raise ValueError("knob_guidance.profile must be a non-empty string")
     if guide["mode"] != "axis_mapping":
         raise ValueError("knob_guidance.mode must be axis_mapping")
     knobs, mapping = guide["physical_knobs"], guide["active_mapping"]
     if not isinstance(knobs, dict) or not all(
             isinstance(k, dict) and set(k) == {"mirror", "position"}
-            and k["mirror"] in ("A", "B") and k["position"] in ("upper_right", "lower_left")
+            and k["mirror"] in ("A", "B") and k["position"] in _KNOB_POSITIONS
             for k in knobs.values()):
         raise ValueError("knob_guidance.physical_knobs entries need mirror A/B and position "
-                         "upper_right/lower_left")
+                         + "/".join(_KNOB_POSITIONS))
     if not isinstance(mapping, dict) or set(mapping) != {"x", "y"}:
         raise ValueError("knob_guidance.active_mapping needs exactly x and y")
     for axis, directions in (("x", {"left", "right"}), ("y", {"up", "down"})):

@@ -175,8 +175,17 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/laser -frames:v 1 -y las
 |---|---|---|
 | `enabled` | true | 關閉時永遠是空陣列 |
 | `profile` / `verified` | `simulator` / false | `simulator` 以外的 profile 必須 `verified=true` 才會輸出。**在實體鏡上確認 A/B 標籤、相機方向和四顆旋鈕的實際位移之前，不要改成 true** |
-| `active_mapping` | x→A-X（順時針向右）、y→B-Y（順時針向下） | 每軸用哪顆旋鈕、哪個方向。實體方向相反時改這裡 |
+| `active_mapping` | 由 `profile` 決定（見下表） | 每軸用哪顆旋鈕、哪個方向。平常不用寫；寫了會蓋過 profile 的內建值 |
 | `single_step_adjustment` | true | 只提示偏移較大的一軸（相同時先 X）；false 時兩軸都提示 |
+
+內建 profile（方向都是 `/cam` 畫面上光點移動的方向）：
+
+| `profile` | 左右（x） | 上下（y） | 依據 |
+|---|---|---|---|
+| `simulator` | A-X：順時針向右、逆時針向左 | B-Y：順時針向下、逆時針向上 | 模擬器約定 |
+| `mockup` | A1：順時針向左、逆時針向右 | B2：順時針向上、逆時針向下 | 2026-12-29 在 Mockup 實測四顆螺絲（1 = 靠近使用者，2 = 遠離；另一軸約偏 4 px） |
+
+**兩者的順／逆時針相反，不要混用。** 切到 Mockup 時設 `"profile": "mockup", "verified": true`；相機裝法改變（旋轉、顛倒、鏡像）就要重測，並通知頭盔 App。同時要重新校正 `offset_reference_px`（第 7.1 節）。
 
 只有狀態是 `please_adjust`、銀環已鎖定、信心值達 `min_alignment_confidence` 時才會輸出。實拍驗證：光斑推到各方向的 3.7 分鐘影片，1027 個有指引的分析幀方向全部正確（以模擬器的實際位置為準）。
 

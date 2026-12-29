@@ -67,6 +67,24 @@ class TestGuidance(unittest.TestCase):
         [turn] = turns(5, 0, cfg(active_mapping=mapping))
         self.assertEqual((turn["mirror"], turn["knob"], turn["rotation"]), ("B", "B-X", "CW"))
 
+    def test_mockup_profile_follows_the_measured_screws(self):
+        # Measured on the mockup 2026-12-29 (/cam image): A1 CW left, B2 CW up.
+        mockup = cfg(profile="mockup", verified=True)
+        for offset, expected in (((5, 0), ("A1", "CW", "left")), ((-5, 0), ("A1", "CCW", "right")),
+                                 ((0, 5), ("B2", "CW", "up")), ((0, -5), ("B2", "CCW", "down"))):
+            with self.subTest(offset=offset):
+                [turn] = turns(*offset, mockup)
+                self.assertEqual((turn["knob"], turn["rotation"], turn["target_direction"]), expected)
+        self.assertEqual(turns(12.0, -8.0, mockup), [{
+            "mirror": "A", "knob": "A1", "position": "near", "rotation": "CW",
+            "target_direction": "left", "mapping_profile": "mockup", "mapping_verified": True,
+            "message": "請順時針微調偏轉鏡 A 靠近使用者的旋鈕（A1）"}])
+        self.assertEqual(turns(9, 0, cfg(profile="mockup")), [])   # silent until verified
+
+    def test_simulator_mapping_cannot_leak_into_the_mockup_profile(self):
+        with self.assertRaises(ValueError):
+            cfg(profile="mockup", active_mapping=DEFAULT_CONFIG["knob_guidance"]["active_mapping"])
+
     def test_untrusted_cases_give_nothing(self):
         self.assertEqual(turns(9, 0, cfg(enabled=False)), [])
         self.assertEqual(turns(9, 0, cfg(profile="real_mirrors")), [])
@@ -96,7 +114,7 @@ class TestConfig(unittest.TestCase):
     def test_bad_blocks_are_refused(self):
         x = DEFAULT_CONFIG["knob_guidance"]["active_mapping"]["x"]
         y = DEFAULT_CONFIG["knob_guidance"]["active_mapping"]["y"]
-        for bad in (None, {"typo": 1}, {"verified": 1}, {"profile": ""}, {"mode": "matrix"},
+        for bad in (None, {"typo": 1}, {"verified": 1}, {"profile": ""}, {"profile": []}, {"mode": "matrix"},
                     {"physical_knobs": {"A-X": {"mirror": "C", "position": "upper_right"}}},
                     {"active_mapping": {"x": x}},
                     {"active_mapping": {"x": {**x, "knob": "Z"}, "y": y}},
@@ -108,6 +126,7 @@ class TestConfig(unittest.TestCase):
         guide = load_config(os.path.join(ROOT, "config", "detector.json"))["knob_guidance"]
         self.assertEqual((guide["enabled"], guide["profile"], guide["verified"]),
                          (True, "simulator", False))
+        self.assertEqual(guide["active_mapping"], DEFAULT_CONFIG["knob_guidance"]["active_mapping"])
 
 
 if __name__ == "__main__":
