@@ -324,6 +324,19 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 
 ---
 
+### 7.4 重新對焦（相機、螢幕或圓環移動後）
+
+焦距只在 `pi-camera-rtsp` 啟動時掃描一次，之後固定。移動後執行（畫面中斷約 13 秒）：
+
+```bash
+sudo systemctl restart pi-camera-rtsp
+journalctl -u pi-camera-rtsp -n 20 -o cat | grep focus     # 應看到 focus locked at <數值>
+```
+
+看到 `focus not found` 時，會沿用上次成功的焦距。掃描區域與範圍在 N100 `~/pi5-camera-web/cameras.py` 的 `focus`。對焦後要重做 7.1。
+
+---
+
 ## 8. 程式碼變更（不只是調參）
 
 - 改 `detector/*.py` 時，新參數一律加進 `laser_config.DEFAULT_CONFIG`。**預設值必須保持舊行為**，在 `_validate` 加型別和範圍檢查，在 `config/detector.json` 打開新行為，註解要寫依據和實測數字。
@@ -355,5 +368,7 @@ ffmpeg -rtsp_transport tcp -i rtsp://192.168.1.109:8554/cam -t 32 -c copy /tmp/c
 | 2026-12-29 06:05 | 內建 `mockup` 螺絲 profile（A1／B2，2026-12-29 實測方向）；出貨值仍是 `simulator` | ed96e4b | `mockup-knob-profile-20261229T060506Z` |
 | 2026-12-31 09:11 | `green_x` 程式、模擬畫面改用 2026-12-30 正式機錄影 | 3f25051 + 0d12ac4 | `green-x-sim-20261231T091128Z` |
 | 2026-12-31 09:14 | Pi 改用 `config/detector-green-x-sim.json`：`green_x`、ROI 縮到受光面（避開摩爾紋）、`offset_reference_px` [−1.1, 0.9]；`cross_detection` 關閉（需要銀環） | 本次 commit | `green-x-config-20261231T091423Z` |
+| 2026-12-31 14:42 | 相機焦距鎖定：`bin/camera_focus.py` 在串流啟動前掃描，`pi-camera-rtsp.sh`（由 N100 `~/pi5-camera-web` 產生）以固定焦距啟動 | 本次 commit | `focus-lock-20261231T144228Z` |
+| 2026-12-31 14:48 | 焦距鎖定且相機擺位改變後重新校正：ROI [190, 215, 212, 192]、`offset_reference_px` [−0.7, −0.35] | 本次 commit | `green-x-recal-20261231T144807Z` |
 
 之後每次調整都在這張表加一列。
