@@ -1,0 +1,29 @@
+[Unit]
+Description=Chromium Wayland kiosk showing the laser spot stage (86, labwc)
+After=network-online.target tank-simulator-web.service
+Wants=network-online.target tank-simulator-web.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=adat
+WorkingDirectory=/home/adat/pi5-laser-spot
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_SESSION_TYPE=wayland
+Environment=HOME=/home/adat
+Environment=XDG_CONFIG_HOME=/home/adat/laser-stack/chromium-home/config
+Environment=XDG_CACHE_HOME=/home/adat/laser-stack/chromium-home/cache
+Environment=XDG_DATA_HOME=/home/adat/laser-stack/chromium-home/data
+
+ExecStartPre=/home/adat/laser-stack/bin/wait_for_wayland.sh
+ExecStartPre=/usr/bin/python3 /home/adat/pi5-laser-spot/bin/wait_for_port.py --host 127.0.0.1 --port 8090 --timeout 90
+ExecStart=/usr/lib/chromium/chromium --kiosk --ozone-platform=wayland --user-data-dir=/home/adat/laser-stack/chromium-home/profile --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TranslateUI --disable-component-update --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required --password-store=basic --use-mock-keychain --window-size=800,480 --window-position=0,0 http://127.0.0.1:8090/index.html?v=963da80dc576
+
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/adat/laser-stack/logs/kiosk.log
+StandardError=append:/home/adat/laser-stack/logs/kiosk.log
+
+[Install]
+WantedBy=graphical.target

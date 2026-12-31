@@ -1,0 +1,22 @@
+[Unit]
+Description=Laser spot detector: subscribe /cam, annotate, publish /laser, API :8091
+After=network-online.target tank-mediamtx.service tank-cam-publisher.service
+Wants=network-online.target tank-mediamtx.service tank-cam-publisher.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=adat
+WorkingDirectory=/home/adat/pi5-laser-spot
+Environment=LASER_SPOT_CONFIG=/home/adat/laser-stack/config/detector.json
+Environment=PYTHONUNBUFFERED=1
+Environment=OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp|max_delay;500000
+ExecStartPre=/usr/bin/python3 /home/adat/pi5-laser-spot/bin/wait_for_port.py --host 127.0.0.1 --port 8554 --timeout 120
+ExecStart=/usr/bin/python3 /home/adat/pi5-laser-spot/detector/laser_main.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/adat/laser-stack/logs/detector.log
+StandardError=append:/home/adat/laser-stack/logs/detector.log
+
+[Install]
+WantedBy=multi-user.target

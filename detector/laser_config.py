@@ -313,6 +313,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # is configured, generic_arms otherwise) so older config files keep their
     # meaning. `load_config` always resolves it to one explicit mode.
     "reference_mode": None,
+    # green_x: least relative shadow depth (0..1) for a diagonal to count.
+    "green_x_min_score": 0.25,
     # Silver-ring gates. Derived from the 2026-12-16 /cam recording
     # (/tmp/pi5-current-webrtc-calibration/cam-20261216T005551Z.mp4, shipped ROI):
     # ROI p1 dark level 4, p99.9 bright 234-235. Every cut between gray 35 and
@@ -448,7 +450,7 @@ _FLOAT_KEYS = (
     "ring_min_coverage", "ring_max_fit_rms_px", "ring_max_step_px",
 )
 
-REFERENCE_MODES = ("generic_arms", "fixed_intersection", "silver_ring")
+REFERENCE_MODES = ("generic_arms", "fixed_intersection", "silver_ring", "green_x")
 
 
 def resolve_reference_mode(cfg: Dict[str, Any]) -> str:
@@ -760,6 +762,11 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # Without the green score the laser cannot be masked out of the ring
         # fit, and the spot could then move the very target it is measured to.
         raise ValueError("reference_mode silver_ring requires spot_color_mode green_excess")
+    if mode == "green_x" and cfg["spot_color_mode"] != "green_excess":
+        raise ValueError("reference_mode green_x requires spot_color_mode green_excess")
+    score = cfg["green_x_min_score"]
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0.0 < score < 1.0:
+        raise ValueError("green_x_min_score must be a number within (0,1)")
     cfg["reference_mode"] = mode
 
     for key in ("ring_rel_threshold", "ring_min_axis_px", "ring_max_axis_px",

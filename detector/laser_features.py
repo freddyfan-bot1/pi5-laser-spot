@@ -38,6 +38,7 @@ import cv2
 import numpy as np
 
 from laser_config import resolve_reference_mode
+from laser_green_x import find_x_arms, green_centroid, green_excess
 from laser_exposure import ExposureReport, assess_exposure, region_of_interest, to_gray
 
 # The deployed screen contract: upright cross A at 0/90, diagonal cross B at 45/135.
@@ -54,6 +55,7 @@ FEATURE_REASONS: Tuple[str, ...] = (
     "spot_area_out_of_bounds",
     "arms_incomplete",
     "no_intersection",
+    "x_not_found",         # green_x mode: the X shadow is not visible in the spot
     # Silver-ring reference mode: why the current frame has no target.
     "ring_not_found",      # no bright region large enough to be the ring
     "ring_partial",        # too little of the ring visible / inside the ROI
@@ -1576,6 +1578,37 @@ def _assemble_on_ring(exposure: ExposureReport, gray: np.ndarray, region: np.nda
                      reference=_ring_reference(ring, locked, lock_run))
 
 
+def _measure_on_green_x(exposure: ExposureReport, gray: np.ndarray, region: np.ndarray,
+                        origin: Tuple[int, int], cfg: Dict[str, Any]) -> FrameFeatures:
+    """Green centroid against the crossing of the X shadow inside it."""
+    spot, area, why = measure_spot(gray, exposure, cfg, color=region)
+    fits: Dict[float, LineFit] = {}
+    scores: Dict[str, float] = {}
+    if spot is not None:
+        green = green_excess(region)
+        spot = green_centroid(green, spot)
+        if spot is None:
+            why = "no_spot"
+        else:
+            arms = find_x_arms(green, spot, CROSS_B_ARMS, float(cfg["green_x_min_score"]))
+            for nominal, (angle, rho, score) in arms.items():
+                fits[nominal] = LineFit(
+                    nominal_deg=nominal, angle_deg=angle,
+                    error_deg=wrap_angle_error(angle, nominal),
+                    rho=rho, theta_deg=angle + 90.0, support_px=0)
+                scores[f"{int(nominal)}"] = round(score, 3)
+    found = len(fits) == len(CROSS_B_ARMS)
+    centre = intersect_lines(fits) if found else None
+    reference = {"source": "green_x", "locked": centre is not None, "x_scores": scores}
+    if centre is None:
+        partial = _assemble(exposure, origin, spot, area, why, fits, reference=reference)
+        return replace(partial, intersection=None, offset_px=None, measured=False,
+                       reason=partial.reason if spot is None else "x_not_found")
+    return _assemble(exposure, origin, spot, area, why, fits,
+                     fixed_intersection=(centre[0] + origin[0], centre[1] + origin[1]),
+                     reference=reference)
+
+
 def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameFeatures:
     """Measure every alignment feature available in one frame.
 
@@ -1598,6 +1631,8 @@ def measure_features(frame: Optional[np.ndarray], cfg: Dict[str, Any]) -> FrameF
         if ring is None:
             return _ring_failure(exposure, why)
         return _assemble_on_ring(exposure, gray, region, origin, ring, cfg, None, None)
+    if resolve_reference_mode(cfg) == "green_x":
+        return _measure_on_green_x(exposure, gray, region, origin, cfg)
     fixed = cfg.get("fixed_intersection_px")
     spot_local, spot_area, spot_reason = measure_spot(
         gray, exposure, cfg, color=region, target_local=_fixed_local(fixed, origin))
@@ -1825,6 +1860,8 @@ class FeatureAnalyzer:
 
         if resolve_reference_mode(cfg) == "silver_ring":
             return self._measure_on_ring(exposure, gray, region, origin)
+        if resolve_reference_mode(cfg) == "green_x":
+            return _measure_on_green_x(exposure, gray, region, origin, cfg)
 
         fixed = cfg.get("fixed_intersection_px")
         spot_local, spot_area, spot_reason = measure_spot(

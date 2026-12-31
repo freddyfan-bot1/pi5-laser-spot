@@ -1,0 +1,17 @@
+[Unit]
+Description=MediaMTX RTSP/WebRTC hub for laser-spot (86)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adat
+WorkingDirectory=/home/adat/laser-stack
+ExecStart=/home/adat/laser-stack/bin/mediamtx /home/adat/laser-stack/config/mediamtx.yml
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/adat/laser-stack/logs/mediamtx.log
+StandardError=append:/home/adat/laser-stack/logs/mediamtx.log
+
+[Install]
+WantedBy=multi-user.target

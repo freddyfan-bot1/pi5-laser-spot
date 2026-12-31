@@ -336,7 +336,9 @@ def draw_overlay(
 
     if intersection:
         ix, iy = int(round(intersection["x"])), int(round(intersection["y"]))
-        _draw_arms(out, snapshot, (ix, iy))
+        # green_x: the X is visible in the light itself; lines would cover it.
+        if (snapshot.get("diagnostics") or {}).get("reference_mode") != "green_x":
+            _draw_arms(out, snapshot, (ix, iy))
         # The measured target: the arms' crossing point, the legacy fixed
         # centre, or the current frame's silver-ring centre.
         cv2.line(out, (ix - 14, iy), (ix + 14, iy), _C_INTERSECTION, 1, cv2.LINE_AA)

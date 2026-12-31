@@ -325,6 +325,13 @@ def _confidence(features: FrameFeatures, cfg: Dict[str, Any]) -> float:
             return 0.0
         return float(max(0.0, min(_CONFIDENCE_CAP,
                                   _CONFIDENCE_CAP * float(ring.get("quality") or 0.0))))
+    if mode == "green_x":
+        # Depth of the fainter X shadow; twice the acceptance cut is full marks.
+        scores = (features.reference or {}).get("x_scores") or {}
+        if features.spot is None or len(scores) < len(CROSS_B_ARMS):
+            return 0.0
+        depth = min(scores.values()) / (2.0 * float(cfg["green_x_min_score"]))
+        return float(_CONFIDENCE_CAP * max(0.0, min(1.0, depth)))
     if cfg.get("fixed_intersection_px") is not None:
         return float(_CONFIDENCE_CAP if features.spot is not None else 0.0)
 

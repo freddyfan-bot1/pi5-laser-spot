@@ -1,0 +1,15 @@
+logLevel: warn
+logDestinations: [stdout]
+rtsp: yes
+rtspAddress: :8554
+rtmp: no
+hls: no
+srt: no
+webrtc: yes
+webrtcAddress: :8889
+api: yes
+apiAddress: 127.0.0.1:9997
+metrics: no
+paths:
+  cam:
+  laser:

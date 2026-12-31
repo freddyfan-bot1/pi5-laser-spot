@@ -1,0 +1,19 @@
+[Unit]
+Description=CSI camera publisher: rpicam-vid (libcamera ISP, raw yuv420) -> ffmpeg x264 -> RTSP /cam
+StartLimitIntervalSec=0
+After=network-online.target tank-mediamtx.service
+Wants=network-online.target tank-mediamtx.service
+
+[Service]
+Type=simple
+User=adat
+Group=video
+Environment=LOG=/home/adat/laser-stack/logs/publisher.log
+ExecStartPre=/usr/bin/python3 /home/adat/pi5-laser-spot/bin/wait_for_port.py --host 127.0.0.1 --port 8554 --timeout 90
+ExecStart=/bin/bash -c 'exec /usr/bin/rpicam-vid -t 0 --width 1280 --height 720 --framerate 30 --codec yuv420 -o - 2>>$LOG | exec /usr/bin/ffmpeg -hide_banner -loglevel warning -f rawvideo -pix_fmt yuv420p -video_size 1280x720 -framerate 30 -i - -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -b:v 1500k -maxrate 1500k -bufsize 3000k -g 30 -an -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam 2>>$LOG'
+Restart=always
+RestartSec=5
+
+
+[Install]
+WantedBy=multi-user.target

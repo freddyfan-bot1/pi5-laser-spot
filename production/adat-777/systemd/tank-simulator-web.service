@@ -1,0 +1,18 @@
+[Unit]
+Description=Laser spot simulator stage server :8090 (86)
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=adat
+WorkingDirectory=/home/adat/pi5-laser-spot
+ExecStart=/usr/bin/python3 /home/adat/pi5-laser-spot/bin/static_server.py --host 0.0.0.0 --port 8090 --root /home/adat/pi5-laser-spot/web
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/adat/laser-stack/logs/simulator-web.log
+StandardError=append:/home/adat/laser-stack/logs/simulator-web.log
+
+[Install]
+WantedBy=multi-user.target
