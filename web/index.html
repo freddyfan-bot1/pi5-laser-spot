@@ -42,32 +42,27 @@ const STAGE_H = 480;
 
 const CONFIG = { ...DEFAULT_CONFIG, seed: num('seed', DEFAULT_CONFIG.seed) };
 
-// Physical size calibration for the installed 5-inch 800x480 panel. The outer
-// green halo is 8 mm (0.8 cm) across by default: about 58.8 logical pixels.
-const PANEL_DIAGONAL_MM = 127;
-const TARGET_GLOW_DIAMETER_MM = 8;
-const PX_PER_MM = Math.hypot(STAGE_W, STAGE_H) / PANEL_DIAGONAL_MM;
+// Scale of the scene below: recording px (1280x720 /cam) to stage px. The light
+// is drawn at its recorded size against the recorded ring.
+const SCENE_SCALE = 0.6835;
+const RECORDED_GLOW_RADIUS_PX = 96;
 
 // Lit region: BLOB_RADIUS_PX is the luminance falloff, EFFECTIVE_RADIUS_PX
 // the lit disc whose frosted separators form the eight petals. Query parameters
 // remain available for bounded diagnostics without changing the production default.
-const BLOB_RADIUS_PX = num('blobR', TARGET_GLOW_DIAMETER_MM * PX_PER_MM / 2);
+const BLOB_RADIUS_PX = num('blobR', RECORDED_GLOW_RADIUS_PX * SCENE_SCALE);
 const EFFECTIVE_RADIUS_PX = num('effR', BLOB_RADIUS_PX * 0.98);
-// Second company video (2026-12-17): the receiver inside the silver frame is
-// frosted white and the 米 return is a weak, translucent pale green.
-// User request (2026-12-18): the screen is too bright. No hardware backlight is
-// exposed on HDMI-A-1, so the real scene is dimmed 15% on the page and the
-// receiver neutral is the same frosted face (#d2d0d1) scaled by 0.85.
-const SCENE_BRIGHTNESS = 0.85;
-const RECEIVER_FACE_COLOR = '#b3b1b2';
-// User request (2026-12-18): green brightness reduced another 10% — only the
-// catcher gradient alphas are scaled by 0.9 (same RGB/hue and geometry);
-// scene brightness stays 0.85.
-const BLOB_CORE = 'rgba(125,255,140,0.495)';
+// Production rig recording (2026-12-30): near-white receiver, mean RGB
+// (177,188,184), and lit petals of about (166,236,186). The recording is already
+// darker than the previous scene, so 0.96 keeps the panel at the receiver
+// luminance chosen on 2026-12-18 (about 177).
+const SCENE_BRIGHTNESS = 0.96;
+const RECEIVER_FACE_COLOR = '#aab5b1';
+const BLOB_CORE = 'rgba(160,255,185,0.72)';
 const CROSS_A_COLOR = RECEIVER_FACE_COLOR;
 const CROSS_B_COLOR = RECEIVER_FACE_COLOR;
-const CROSS_A_WIDTH_PX = num('crossAW', 6);
-const CROSS_B_WIDTH_PX = num('crossBW', 3);
+const CROSS_A_WIDTH_PX = num('crossAW', 10);
+const CROSS_B_WIDTH_PX = num('crossBW', 6.5);
 const SHOW_HUD = q.get('hud') === '1';
 const KIOSK_RENDER_FPS = 10;
 const RENDER_INTERVAL_MS = 1000 / KIOSK_RENDER_FPS;
@@ -85,14 +80,15 @@ const scenario = createScenario({
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d', { alpha: false });
 const hud = document.getElementById('hud');
-// The supplied second company video IS the scene: one real 800x480 frame,
-// ring centre at stage (400,240), its own weak-green petals inpainted away.
+// The production /cam recording IS the scene: the mean of its 896 frames with
+// the green light removed, placed so that the recorded X crossing is at stage
+// (400,240).
 const SCENE_IMAGE = new Image();
 SCENE_IMAGE.decoding = 'async';
-SCENE_IMAGE.src = './assets/company-real-scene.png';
-// Real ring measured in that 800x480 scene (stage px): frosted-disc edge and
-// silver outer edge. The fixed 米 separators are centred on it.
-const REAL_RING_GEOMETRY = Object.freeze({ cx: 400, cy: 240, innerR: 97.09, outerR: 127.78 });
+SCENE_IMAGE.src = './assets/production-scene-20261230.png';
+// Stage px. The reticle and the aligned light are centred on the recorded X
+// crossing, which sits 7 px below the ring's own centre on the real rig.
+const RETICLE_CENTRE = Object.freeze({ cx: 400, cy: 240 });
 if (!SHOW_HUD) hud.classList.add('off');
 
 let dpr = 1;
@@ -121,15 +117,15 @@ scenario.start(t0);
 function blobCentre(now) {
   const manual = scenario.manualOffset;
   if (manual) {
-    return { x: REAL_RING_GEOMETRY.cx + manual.dx, y: REAL_RING_GEOMETRY.cy + manual.dy };
+    return { x: RETICLE_CENTRE.cx + manual.dx, y: RETICLE_CENTRE.cy + manual.dy };
   }
   const a = alignmentAt(now - t0, CONFIG);
   return { x: a.x * STAGE_W, y: a.y * STAGE_H };
 }
 
 /**
- * The real second-video scene (silver ring, frosted receiver, monitor,
- * equipment, cables) as the full-stage background, 1:1. A light neutral fill
+ * The recorded production scene (silver ring, receiver, room) as the
+ * full-stage background, 1:1. A light neutral fill
  * stands in only until the local PNG has decoded, never a black frame.
  */
 function drawRealScene() {
@@ -148,10 +144,10 @@ function drawRealScene() {
 function drawCatcherBlob(cx, cy) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, BLOB_RADIUS_PX);
   g.addColorStop(0, BLOB_CORE);
-  g.addColorStop(0.30, 'rgba(130,255,145,0.477)');
-  g.addColorStop(0.68, 'rgba(145,250,158,0.36)');
-  g.addColorStop(0.90, 'rgba(165,240,175,0.162)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
+  g.addColorStop(0.62, 'rgba(160,255,185,0.70)');
+  g.addColorStop(0.75, 'rgba(160,255,185,0.52)');
+  g.addColorStop(0.88, 'rgba(160,255,185,0.20)');
+  g.addColorStop(1, 'rgba(160,255,185,0)');
   ctx.save();
   ctx.filter = 'blur(0.8px)';
   ctx.fillStyle = g;
@@ -176,7 +172,7 @@ function drawCrossArm(cx, cy, angleDeg, lengthPx, widthPx, color) {
 /**
  * Fixed frosted separators, clipped to the moving lit circle. The thicker
  * upright plus and thinner diagonal X reveal the frosted receiver and leave
- * eight weak green petals matching the second company video. The plus is a
+ * eight green petals matching the production recording. The plus is a
  * removable part; the X is always there.
  */
 function drawCrossPair(cx, cy, blobX, blobY, armsADeg, armsBDeg, plusInstalled) {
@@ -219,7 +215,7 @@ function frame(now) {
 
   drawRealScene();
   drawCatcherBlob(blobX, blobY);
-  drawCrossPair(REAL_RING_GEOMETRY.cx, REAL_RING_GEOMETRY.cy, blobX, blobY, armsADeg, armsBDeg,
+  drawCrossPair(RETICLE_CENTRE.cx, RETICLE_CENTRE.cy, blobX, blobY, armsADeg, armsBDeg,
     scenario.plusInstalled);
 
   frames++;
@@ -237,7 +233,7 @@ requestAnimationFrame(frame);
 if (q.get('control') !== '0') {
   const offsetAt = (now) => {
     const blob = blobCentre(now);
-    return { dx: blob.x - REAL_RING_GEOMETRY.cx, dy: blob.y - REAL_RING_GEOMETRY.cy };
+    return { dx: blob.x - RETICLE_CENTRE.cx, dy: blob.y - RETICLE_CENTRE.cy };
   };
   startControlLink({
     url: `http://127.0.0.1:${num('controlPort', 8092)}`,

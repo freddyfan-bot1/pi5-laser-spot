@@ -34,7 +34,7 @@
 | 即時 API | `http://192.168.1.109:8091/api/laser/latest` |
 | 原始相機串流 | `rtsp://192.168.1.109:8554/cam` |
 | 標註後串流（操作者看的畫面） | `rtsp://192.168.1.109:8554/laser` |
-| 模擬器 | `/opt/pi5-laser-spot/web/index.html` + `assets/company-real-scene.png`（800×480 舞台；銀環中心 (400, 240)） |
+| 模擬器 | `/opt/pi5-laser-spot/web/index.html` + `assets/production-scene-20261230.png`（800×480 舞台；X 交點 (400, 240)，銀環內圈中心約 (400, 233)） |
 | 證據與錄影 | N100 `~/pi5-laser-spot-stage0/evidence/recognition-20261218/`（gitignored；`cam32.mp4` 是 32 秒的 /cam 錄影） |
 
 **N100 上的 Python**：使用 `/usr/bin/python3`。測試指令：`/usr/bin/python3 -m pytest -q -p no:cacheprovider`，目前 746 個全部通過。

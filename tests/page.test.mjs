@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = readFileSync(root + 'web/index.html', 'utf8');
-const sceneAsset = root + 'web/assets/company-real-scene.png';
+const sceneAsset = root + 'web/assets/production-scene-20261230.png';
 
 test('page imports the shared alignment module as an ES module', () => {
   assert.match(html, /<script type="module">/);
@@ -48,11 +48,10 @@ test('page has no external network dependency', () => {
   assert.ok(!/@import/i.test(html));
 });
 
-// User correction (2026-12-17, second company video): the supplied video IS
-// the scene. One real 800x480 frame - silver ring, frosted-white receiver,
-// monitor, equipment, cables - is the full-stage background, ring centre at
-// stage (400,240); only the weak green 米 return is simulated on top.
-test('page draws the real second-video scene PNG full-stage before the dynamic weak green', () => {
+// User request (2026-12-31): the simulator shows the production rig recording of
+// 2026-12-30. One real 800x480 image is the background, recorded X crossing at
+// stage (400,240); only the green return is simulated on top.
+test('page draws the recorded production scene full-stage before the dynamic green', () => {
   assert.ok(existsSync(sceneAsset), 'the real company scene must be a local asset');
   const png = readFileSync(sceneAsset);
   assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10],
@@ -60,7 +59,7 @@ test('page draws the real second-video scene PNG full-stage before the dynamic w
   assert.equal(png.toString('latin1', 12, 16), 'IHDR');
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [800, 480],
     'scene asset must be exactly the 800x480 stage, no runtime rescale/warp');
-  assert.match(html, /SCENE_IMAGE\.src = '\.\/assets\/company-real-scene\.png';/);
+  assert.match(html, /SCENE_IMAGE\.src = '\.\/assets\/production-scene-20261230\.png';/);
 
   const start = html.indexOf('function drawRealScene(');
   assert.ok(start >= 0, 'a dedicated drawRealScene() step must paint the real scene');
@@ -75,16 +74,14 @@ test('page draws the real second-video scene PNG full-stage before the dynamic w
     'real scene first, then the weak green, then the separators');
 });
 
-// User request (2026-12-18): "降低銀幕亮度，我覺得太亮". The Pi exposes no
-// /sys/class/backlight on HDMI-A-1, so the page dims only the real scene by
-// 15%; the green return and the hardware/display config are untouched.
-const UNDIMMED_RECEIVER = { r: 0xd2, g: 0xd0, b: 0xd1 };
-test('real scene is dimmed 15% only around its own draw, never the green', () => {
+// The panel brightness chosen on 2026-12-18 is kept: this recording is darker than
+// the previous scene, so it needs less dimming for the same receiver luminance.
+const UNDIMMED_RECEIVER = { r: 177, g: 188, b: 184 };
+test('real scene is dimmed only around its own draw, never the green', () => {
   const m = /const SCENE_BRIGHTNESS = (\d*\.\d+);/.exec(html);
   assert.ok(m, 'one explicit SCENE_BRIGHTNESS constant required');
   const k = Number(m[1]);
-  assert.equal(k, 0.85, 'scene must be 15% dimmer');
-  assert.ok(k >= 0.8 && k <= 0.9, `SCENE_BRIGHTNESS ${k} outside 0.80-0.90`);
+  assert.equal(k, 0.96);
 
   const start = html.indexOf('function drawRealScene(');
   const body = html.slice(start, html.indexOf('\n}\n', start));
@@ -121,15 +118,10 @@ test('page renders a bright IR-catcher blob with an effective circle', () => {
   assert.match(html, /const EFFECTIVE_RADIUS_PX/, 'the lit effective circle must be an explicit radius');
 });
 
-test('default green glow is physically calibrated to an 8 mm outer diameter', () => {
-  assert.match(html, /const PANEL_DIAGONAL_MM = 127;/,
-    'the installed 5-inch panel diagonal must be explicit');
-  assert.match(html, /const TARGET_GLOW_DIAMETER_MM = 8;/,
-    'the requested 0.8 cm diameter must be explicit');
-  assert.match(html, /Math\.hypot\(STAGE_W, STAGE_H\) \/ PANEL_DIAGONAL_MM/,
-    'pixel pitch must derive from the fixed 800x480 stage and 5-inch panel');
-  assert.match(html, /TARGET_GLOW_DIAMETER_MM \* PX_PER_MM \/ 2/,
-    'blob radius must be half of the calibrated physical diameter');
+test('default green glow has its recorded size relative to the recorded ring', () => {
+  assert.match(html, /const SCENE_SCALE = 0\.6835;/);
+  assert.match(html, /const RECORDED_GLOW_RADIUS_PX = 96;/);
+  assert.match(html, /num\('blobR', RECORDED_GLOW_RADIUS_PX \* SCENE_SCALE\)/);
 });
 
 test('page overlays one fixed mi-pattern and never rotates either cross', () => {
@@ -156,12 +148,12 @@ test('blob centre follows the mirror factors, crosses stay centred on the stage'
     'the dark crosses must be painted on top of the bright blob');
 });
 
-test('catcher blob uses one explicit translucent weak-green core', () => {
+test('catcher blob uses one explicit translucent green core', () => {
   // Exact chroma is guarded by the weak-green palette test below.
   assert.match(html, /const BLOB_CORE = 'rgba\(\d+,\s*\d+,\s*\d+,\s*0?\.\d+\)';/,
     'the centre must be one explicit translucent pale-green core colour');
   assert.match(html, /g\.addColorStop\(0, BLOB_CORE\);/);
-  assert.ok(html.includes("g.addColorStop(1, 'rgba(0,0,0,0)')"),
+  assert.ok(html.includes("g.addColorStop(1, 'rgba(160,255,185,0)')"),
     'the weak green halo must still fade out to transparent');
 });
 
@@ -191,37 +183,25 @@ const over = (top, base) => ({
   b: top.a * top.b + (1 - top.a) * base.b,
 });
 
-// User correction + OpenCV on the second company video (10s / 20s frames):
-// inner receiver is frosted white, mean RGB ~(207,205,205) / (218,216,216);
-// the 米 return is weak pale green, final pixels ~(194,227,199) / (204,234,209)
-// with G-max(R,B) mostly 20-35. Not dark, not near-pure fluorescent green.
-// User correction (2026-12-17): the deployed Pi screen (core excess ~38) reads
-// too faint; make it "more" green but still pale/translucent. The core over the
-// frosted receiver must now reach G-max(R,B) 50-65; outer stops may fade below
-// the minimum, but the maximum (no neon) applies to every stop.
-// User request (2026-12-18): the screen is too bright; the receiver neutral is
-// now the 15%-dimmed frosted face (luma ~178), and the core bounds follow it.
-// Source-RGB proxy only; it does not prove live camera/detector acceptance.
+// Measured in the 2026-12-30 production recording: receiver (177,188,184), lit
+// petals (166,236,186), G-max(R,B) about 50. Source-RGB proxy only; it does not
+// prove live camera/detector acceptance.
 const RECEIVER_LUMA = [165, 185];
-const RECEIVER_SPREAD_MAX = 8;
-const WEAK_CORE_RGB = { r: [145, 175], g: [210, 235], b: [150, 180] };
-// User request (2026-12-18): "綠色再加強10%" - core excess over the dimmed
-// receiver rises ~10% from ~57 to 60-65; the neon ceiling is unchanged.
-// Superseded by the live Pi page (2026-12-18, "green brightness reduced another
-// 10%"): only the catcher alphas are scaled by 0.9 (core 0.55 -> 0.495), so the
-// core excess over the dimmed receiver falls from ~62.8 to ~56.4.
-const WEAK_GREEN_EXCESS = [54, 59];
-const WEAK_ALPHA_MAX = 0.6;
-test('frosted receiver and weak translucent green match the second company video', () => {
+const RECEIVER_SPREAD_MAX = 12;
+const RECEIVER_EXCESS_MAX = 5;
+const WEAK_CORE_RGB = { r: [155, 175], g: [225, 245], b: [175, 195] };
+const WEAK_GREEN_EXCESS = [46, 56];
+const WEAK_ALPHA_MAX = 0.75;
+test('receiver and translucent green match the production recording', () => {
   const problems = [];
   const face = /const RECEIVER_FACE_COLOR = '(#[0-9a-f]{6})';/i.exec(html);
   assert.ok(face, 'one explicit hex frosted receiver colour required');
   const base = parseCssColor(face[1]);
   const spread = Math.max(base.r, base.g, base.b) - Math.min(base.r, base.g, base.b);
   const luma = luma601(base);
-  if (luma < RECEIVER_LUMA[0] || luma > RECEIVER_LUMA[1]) problems.push(`receiver ${face[1]} luma ${luma.toFixed(1)} outside ${RECEIVER_LUMA.join('-')} (15%-dimmed frosted face)`);
+  if (luma < RECEIVER_LUMA[0] || luma > RECEIVER_LUMA[1]) problems.push(`receiver ${face[1]} luma ${luma.toFixed(1)} outside ${RECEIVER_LUMA.join('-')} (dimmed receiver)`);
   if (spread > RECEIVER_SPREAD_MAX) problems.push(`receiver ${face[1]} RGB spread ${spread} > ${RECEIVER_SPREAD_MAX} (tinted)`);
-  if (greenExcess(base) > 0) problems.push(`receiver ${face[1]} carries green`);
+  if (greenExcess(base) > RECEIVER_EXCESS_MAX) problems.push(`receiver ${face[1]} carries green`);
 
   const green = paletteOf('drawCatcherBlob');
   for (const c of green) {
@@ -241,13 +221,13 @@ test('frosted receiver and weak translucent green match the second company video
   if (coreExcess < WEAK_GREEN_EXCESS[0] || coreExcess > WEAK_GREEN_EXCESS[1]) {
     problems.push(`core over receiver G-max(R,B) ${coreExcess.toFixed(1)} outside ${WEAK_GREEN_EXCESS.join('-')}`);
   }
-  assert.deepEqual(problems, [], 'receiver/green palette does not match the weak frosted video target');
+  assert.deepEqual(problems, [], 'receiver/green palette does not match the recording');
 });
 
 test('formal catcher keeps a thick plus and thin X over the real frosted receiver', () => {
-  assert.match(html, /const CROSS_A_WIDTH_PX = num\('crossAW', 6\);/,
+  assert.match(html, /const CROSS_A_WIDTH_PX = num\('crossAW', 10\);/,
     'the upright plus must be the thicker reticle');
-  assert.match(html, /const CROSS_B_WIDTH_PX = num\('crossBW', 3\);/,
+  assert.match(html, /const CROSS_B_WIDTH_PX = num\('crossBW', 6\.5\);/,
     'the diagonal X must be visibly thinner');
   assert.match(html, /const RECEIVER_FACE_COLOR = '#[0-9a-f]{6}';/i,
     'petal gaps share one explicit frosted receiver tone (see weak-green palette test)');
@@ -298,15 +278,15 @@ test('page exposes a read-only four-factor probe backed by the shared module', (
   assert.match(html, /cycleMs: CYCLE_MS/);
 });
 
-// V3 spec: only the plus is removable; the 米 stays centred on the ring.
-test('only the plus depends on plusInstalled and the reticle centre is the fixed ring', () => {
+// V3 spec: only the plus is removable; the 米 never moves.
+test('only the plus depends on plusInstalled and the reticle centre is fixed', () => {
   const start = html.indexOf('function drawCrossPair(');
   const body = html.slice(start, html.indexOf('\n}\n', start));
   const x = body.indexOf('CROSS_B_WIDTH_PX');
   const gate = body.indexOf('if (plusInstalled) {');
   const plus = body.indexOf('CROSS_A_WIDTH_PX');
   assert.ok(x >= 0 && gate > x && plus > gate, 'X is unconditional, plus is gated');
-  assert.match(html, /drawCrossPair\(REAL_RING_GEOMETRY\.cx, REAL_RING_GEOMETRY\.cy, blobX, blobY,/);
+  assert.match(html, /drawCrossPair\(RETICLE_CENTRE\.cx, RETICLE_CENTRE\.cy, blobX, blobY,/);
 });
 
 test('random removal is opt-in on the kiosk page', () => {
